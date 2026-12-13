@@ -189,30 +189,35 @@ class near_axis:  # noqa: N801
         )
 
     def B_covariant(self, points: ArrayLike) -> jax.Array:
-        """First-order covariant Boozer components ``(B_r, B_theta, B_phi)``."""
+        """Tangential covariant components in the helical angle, with B_r set to zero.
+
+        Retain I = I2 r² and G = G0 in this first-order model. Since
+        theta = vartheta + (iota - iotaN) phi, B_phi gains (iota - iotaN) I.
+        """
 
         r, _, _ = jnp.asarray(points)
-        return jnp.asarray((0.0, r * r * self.I2, self.G0))
+        current = r * r * self.I2
+        return jnp.asarray((0.0, current, self.G0 + (self.iota - self.iotaN) * current))
 
     def B_contravariant(self, points: ArrayLike) -> jax.Array:
-        """First-order contravariant Boozer components."""
+        """Helical components with the analytic axis limit of B^phi."""
 
         r, _, _ = jnp.asarray(points)
-        Bphi = r * self.AbsB(points) / self.jacobian(points)
+        Bphi = self.AbsB(points) ** 2 / (self.G0 + self.iota * self.I2 * r**2)
         return jnp.asarray((0.0, self.iotaN * Bphi, Bphi))
 
     def AbsB(self, points: ArrayLike) -> jax.Array:
-        """First-order field strength in near-axis coordinates."""
+        """First-order field strength with the helical angle as the second coordinate."""
 
         r, theta, _ = jnp.asarray(points)
         return self.B0 * (1 + r * self.etabar * jnp.cos(theta))
 
     def jacobian(self, points: ArrayLike) -> jax.Array:
-        """First-order coordinate Jacobian."""
+        """Signed Jacobian for (r, vartheta, phi), with d psi/dr = spsi B0 r."""
 
         r, _, _ = jnp.asarray(points)
         field_strength = self.AbsB(points)
-        return r * self.B0 * (self.G0 + self.iota * self.I2) / field_strength**2
+        return self.spsi * r * self.B0 * (self.G0 + self.iota * self.I2 * r**2) / field_strength**2
 
     def interpolated_array_at_point(self, array: ArrayLike, point: ArrayLike) -> jax.Array:
         """Periodically interpolate a sampled one-field-period array."""
