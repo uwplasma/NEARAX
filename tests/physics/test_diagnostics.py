@@ -234,3 +234,20 @@ def test_documented_optimized_axis_has_nearly_constant_B20():
     assert float(diagnostics.peak_to_peak) < 6.0e-10
     assert float(stock.diagnostics.weighted_l2 / diagnostics.weighted_l2) > 2.0e8
     assert abs(float(optimized.iota)) > 0.4
+
+
+def test_field_jet_force_balance_with_sine_harmonic():
+    """The axis derivative of (curl B) x B equals mu0 times the pressure Hessian."""
+    solution = solve_configuration("finite_pressure_current", nphi=91, B2s=0.1)
+    jet = qsc.total_field_jet(solution)
+
+    def curl(tensor):
+        a = np.asarray(tensor)
+        return a[:, [2, 0, 1], [1, 2, 0]] - a[:, [1, 2, 0], [2, 0, 1]]
+
+    force = np.cross(curl(jet.hessian), jet.field[:, :, None], axis=1)
+    force += np.cross(curl(jet.gradient)[:, :, None], jet.gradient, axis=1)
+    # p = p0 + p2 (u² + v²), so only first derivatives of u and v enter on axis.
+    uv = np.asarray(jet.inverse_coordinate_jacobian)[:, 1:, :]
+    expected = 2 * 4e-7 * np.pi * solution.inputs.p2 * (uv.transpose(0, 2, 1) @ uv)
+    assert np.linalg.norm(force - expected) < 1e-8 * np.linalg.norm(expected)
