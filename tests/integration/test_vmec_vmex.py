@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import jax
@@ -149,8 +150,9 @@ def _vmex_problem(solution):
         mpol=5,
         ntor=4,
         ns_array=(7,),
-        ftol=1.0e-7,
-        max_iterations=1200,
+        # The finite-beta case needs a tighter equilibrium for the implicit pullback.
+        ftol=1.0e-12,
+        max_iterations=5000,
         adjoint_tol=1.0e-8,
         multigrid=False,
         qs_surfaces=(0.5, 1.0),
@@ -195,3 +197,11 @@ def test_vmex_finite_beta_profiles():
     assert np.isfinite(float(value))
     assert float(abs(gradient.pres_scale)) > 0
     assert float(np.linalg.norm(np.asarray(gradient.rbc))) > 0
+
+    # Re-solve on both sides of the pressure scale using the public bridge.
+    p = problem.parameters
+    h = 1e-3
+    plus = problem.quantities(replace(p, pres_scale=p.pres_scale + h))
+    minus = problem.quantities(replace(p, pres_scale=p.pres_scale - h))
+    fd = (plus.magnetic_well - minus.magnetic_well) / (2 * h)
+    np.testing.assert_allclose(gradient.pres_scale, fd, rtol=1e-5)
