@@ -115,8 +115,21 @@ def test_condition_estimate_brackets_the_exact_condition_number():
     right_hand_side = jnp.ones(40)
 
     _, report = implicit_dense_linear_solve(matrix, right_hand_side, exact_condition_number=True)
-    exact_one_norm = np.linalg.cond(np.asarray(matrix), 1)
-    assert exact_one_norm / 10 <= report.condition_estimate <= exact_one_norm * (1 + 1e-10)
+    # The estimate is a lower bound in exact arithmetic. At kappa ~ 1e8,
+    # independent LU solves can differ by more than 1e-10 in float64.
+    a = np.asarray(matrix)
+    inverse = np.linalg.inv(a)
+    reference = np.linalg.norm(a, 1) * np.linalg.norm(inverse, 1)
+    # X = A^-1 (I - R) for R = I - A X. Account for both inverse residuals.
+    identity = np.eye(len(a))
+    ref_error = np.linalg.norm(identity - a @ inverse, 1)
+    lu_error = np.linalg.norm(identity - a @ np.asarray(jnp.linalg.inv(matrix)), 1)
+    assert max(ref_error, lu_error) < 1e-6
+    upper = reference * (1 + lu_error) / (1 - ref_error)
+    assert reference / 10 <= report.condition_estimate <= upper
+    diagonal = jnp.diag(jnp.asarray([1.0, 2.0**-27]))
+    _, known = implicit_dense_linear_solve(diagonal, jnp.ones(2))
+    assert known.condition_estimate == 2.0**27
     np.testing.assert_allclose(report.condition_number, np.linalg.cond(np.asarray(matrix)))
     _, cheap = implicit_dense_linear_solve(matrix, right_hand_side)
     assert cheap.condition_number is None
