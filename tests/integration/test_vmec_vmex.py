@@ -205,3 +205,41 @@ def test_vmex_finite_beta_profiles():
     minus = problem.quantities(replace(p, pres_scale=p.pres_scale - h))
     fd = (plus.magnetic_well - minus.magnetic_well) / (2 * h)
     np.testing.assert_allclose(gradient.pres_scale, fd, rtol=1e-5)
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+@pytest.mark.skipif(not RUN_VMEX, reason="Set PYQSC_RUN_VMEX=1 for live VMEX tests.")
+def test_qh_magnetic_well_gradient_from_near_axis_inputs():
+    """Rebuild both the QH boundary and pressure before every equilibrium solve."""
+    import jax.numpy as jnp
+
+    def solution(z):
+        return solve_configuration("qh", nphi=31, etabar=z[0], p2=-6e5 * z[2], sG=-1, spsi=-1)
+
+    # Reverse both near-axis signs. The VMEX bridge exports positive PHIEDGE.
+    x = jnp.array([1.569, 0.04, 1.0])
+    problem = qsc.to_vmex_problem(
+        solution(x),
+        r=float(x[1]),
+        ntheta=16,
+        mpol=4,
+        ntor=3,
+        ns_array=(7,),
+        ftol=1e-14,
+        max_iterations=14000,
+        adjoint_tol=1e-11,
+        multigrid=False,
+        qs_surfaces=(),
+    )
+
+    def well(z):
+        params = problem.parameters_for(solution(z), radius=z[1])
+        return problem.quantities(params).magnetic_well
+
+    value, grad = jax.value_and_grad(well)(x)
+    assert np.isfinite(value) and np.all(np.isfinite(grad)) and np.all(np.abs(grad) > 0)
+    # At a relative step of 1e-3 the etabar difference has a 0.2% truncation error.
+    for h in (1e-4, 3e-5):
+        fd = [(well(x + d) - well(x - d)) / (2 * d[i]) for i, d in enumerate(jnp.diag(h * x))]
+        np.testing.assert_allclose(grad, fd, rtol=5e-5, atol=0, equal_nan=False)
