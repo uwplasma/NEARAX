@@ -22,6 +22,7 @@ def test_example_executes_as_direct_script(script: Path, tmp_path: Path) -> None
     environment.update(
         {"JAX_ENABLE_X64": "true", "MPLBACKEND": "Agg", "PYTHONPATH": str(REPOSITORY_ROOT / "src")}
     )
+    args = ("--offline",) if script.name == "00_coil_field_finite_beta.py" else ()
     subprocess.run(
-        (sys.executable, str(script)), cwd=tmp_path, env=environment, check=True, timeout=180
+        (sys.executable, str(script), *args), cwd=tmp_path, env=environment, check=True, timeout=180
     )
