@@ -251,3 +251,17 @@ def test_field_jet_force_balance_with_sine_harmonic():
     uv = np.asarray(jet.inverse_coordinate_jacobian)[:, 1:, :]
     expected = 2 * 4e-7 * np.pi * solution.inputs.p2 * (uv.transpose(0, 2, 1) @ uv)
     assert np.linalg.norm(force - expected) < 1e-8 * np.linalg.norm(expected)
+
+
+def test_field_hessian_sine_harmonic_sensitivity():
+    """Differentiate through the second-order solve and Cartesian field reconstruction."""
+
+    def objective(b2s):
+        solution = solve_configuration("finite_pressure_current", nphi=31, B2s=b2s)
+        # A norm can cancel the direct B2s contribution to the mixed derivative.
+        return qsc.total_field_jet(solution).hessian[2, 1, 0, 2]
+
+    slope = jax.grad(objective)(0.1)
+    assert abs(slope) > 1e-6
+    for step in (1e-4, 1e-5):
+        np.testing.assert_allclose(slope, central_difference(objective, 0.1, step), rtol=1e-6)
