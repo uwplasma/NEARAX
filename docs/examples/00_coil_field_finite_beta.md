@@ -15,6 +15,11 @@ plasma field is {doc}`10_plasma_external_field_jet`.
 The axis (black), a surface at $r_\mathrm{sing}$, and the total (green), model plasma (blue) and coil (red) field arrows.
 ```
 
+For a run without network access, use
+`python examples/00_coil_field_finite_beta.py --offline`. This runs the same
+solve and plot on rounded configuration 52521, used by the regression tests.
+The figure and output on this page use the default configuration 139379.
+
 Output:
 
 ```{literalinclude} output/00.txt
