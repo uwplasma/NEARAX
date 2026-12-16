@@ -12,12 +12,6 @@ $\nabla(\nabla\cdot\mathbf B)$ ({doc}`../theory/field_jet`).
 Cartesian field components (top) and three Hessian components (bottom).
 ```
 
-Output:
-
-```{literalinclude} output/09.txt
-:language: text
-```
-
 ```{literalinclude} ../../examples/09_total_field_jet.py
 :language: python
 :caption: examples/09_total_field_jet.py

@@ -8,13 +8,14 @@ import numpy as np
 
 import pyqsc_jax as qsc
 
-AXIS = qsc.Axis(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3)
 ETABAR = -0.9
 NPHI = 31
 FINITE_DIFFERENCE_STEP = 1.0e-5
 SAVE_OUTPUT = True
 SHOW_FIGURE = False
 OUTPUT = Path("examples/output/12_autodiff_check.png")
+
+AXIS = qsc.Axis(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3)
 
 
 def iota_from_etabar(etabar):

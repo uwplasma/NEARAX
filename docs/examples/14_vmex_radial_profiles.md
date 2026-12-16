@@ -12,12 +12,6 @@ the magnetic well, and differentiates the well through the converged VMEX fixed 
 $\iota(s)$ against the near-axis value (left) and the quasisymmetry residual (right).
 ```
 
-Output:
-
-```{literalinclude} output/14.txt
-:language: text
-```
-
 ```{literalinclude} ../../examples/14_vmex_radial_profiles.py
 :language: python
 :caption: examples/14_vmex_radial_profiles.py

@@ -12,12 +12,6 @@ affine reconstruction error ({doc}`../theory/field_jet`).
 $B_{20}$ anomaly before and after the exact $B_{2c}$ elimination.
 ```
 
-Output:
-
-```{literalinclude} output/05.txt
-:language: text
-```
-
 ```{literalinclude} ../../examples/05_optimal_B2c.py
 :language: python
 :caption: examples/05_optimal_B2c.py

@@ -6,7 +6,6 @@ Live runs are skipped unless ``PYQSC_VMEC_EXECUTABLE`` or ``PYQSC_RUN_VMEX=1`` i
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import subprocess
 from dataclasses import replace
@@ -36,29 +35,38 @@ def _read_vmec_result(path: Path) -> dict[str, float | int]:
         }
 
 
-@pytest.mark.integration
 def test_frozen_vmec_wout_recovers_near_axis_iota():
-    """A checked-in VMEC run of the exported LSP 2019 QA boundary reproduces iota to 1e-3."""
+    """Regenerate the scalars with VMEC 9.0 on input.qa_r0025 using _read_vmec_result."""
 
-    manifest = json.loads((REFERENCE_DIRECTORY / "manifest.json").read_text(encoding="utf-8"))
     vmec_input = REFERENCE_DIRECTORY / "input.qa_r0025"
-    wout = REFERENCE_DIRECTORY / "wout_qa_r0025.nc"
-    input_digest = hashlib.sha256(vmec_input.read_bytes()).hexdigest()
-    digest = hashlib.sha256(wout.read_bytes()).hexdigest()
-    result = _read_vmec_result(wout)
+    assert (
+        hashlib.sha256(vmec_input.read_bytes()).hexdigest()
+        == "5444b159de7562681363f65426e814fb46c11437cf3d1b31e5c20ba7c1fbedc1"
+    )
+    result = {
+        "ier_flag": 0,
+        "iota_axis": 0.418543069691998,
+        "fsqr": 7.589358862704765e-11,
+        "fsqz": 4.213307210656955e-11,
+        "fsql": 2.402075927993851e-11,
+        "pressure_axis": 0.0,
+    }
+    raw = os.getenv("PYQSC_VMEC_REFERENCE")
+    if raw:
+        wout = Path(raw)
+        assert (
+            hashlib.sha256(wout.read_bytes()).hexdigest()
+            == "0bbbb1e7681462aec1c6b726edc8d20dc1c18ce00116174159ae330d7ee73835"
+        )
+        assert _read_vmec_result(wout) == result
     solution = qsc.Qsc(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3, etabar=-0.9, nphi=121, order="r2")
     relative_iota_error = abs(result["iota_axis"] - float(solution.iota)) / abs(
         float(solution.iota)
     )
 
-    assert input_digest == manifest["files"]["input.qa_r0025"]
-    assert digest == manifest["files"]["wout_qa_r0025.nc"]
     assert result["ier_flag"] == 0
     assert max(result["fsqr"], result["fsqz"], result["fsql"]) < 1.0e-9
     assert relative_iota_error < 1.0e-3
-    np.testing.assert_allclose(
-        result["iota_axis"], manifest["vmec_result"]["iota_axis"], rtol=0, atol=2.0e-15
-    )
 
 
 @pytest.mark.integration

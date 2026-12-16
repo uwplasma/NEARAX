@@ -10,12 +10,6 @@ $\sigma$ solve with a centred finite difference ({doc}`../user_guide/differentia
 The two derivative values.
 ```
 
-Output:
-
-```{literalinclude} output/12.txt
-:language: text
-```
-
 ```{literalinclude} ../../examples/12_autodiff_check.py
 :language: python
 :caption: examples/12_autodiff_check.py

@@ -1,6 +1,6 @@
 # Examples
 
-Each page runs one script from `examples/`. The figures and printed output are produced by
+Each page runs one script from `examples/`. The figures are produced by
 `docs/scripts/fig_examples.py`, which runs every script in a fresh process.
 
 | script | shows |

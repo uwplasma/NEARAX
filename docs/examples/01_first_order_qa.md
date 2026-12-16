@@ -11,12 +11,6 @@ maximum elongation, and plot the axis. {doc}`../theory/first_order` gives the eq
 The magnetic axis over the full torus.
 ```
 
-Output:
-
-```{literalinclude} output/01.txt
-:language: text
-```
-
 ```{literalinclude} ../../examples/01_first_order_qa.py
 :language: python
 :caption: examples/01_first_order_qa.py

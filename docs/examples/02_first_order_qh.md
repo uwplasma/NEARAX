@@ -12,12 +12,6 @@ $\iota_N = \iota + Nn_\mathrm{fp}$ is the transform that enters the $\sigma$ equ
 The QH magnetic axis.
 ```
 
-Output:
-
-```{literalinclude} output/02.txt
-:language: text
-```
-
 ```{literalinclude} ../../examples/02_first_order_qh.py
 :language: python
 :caption: examples/02_first_order_qh.py

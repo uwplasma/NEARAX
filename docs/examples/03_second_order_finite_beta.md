@@ -13,12 +13,6 @@ the singular radius, then plots $B_{20} - \langle B_{20}\rangle$
 $B_{20}$ anomaly over one field period.
 ```
 
-Output:
-
-```{literalinclude} output/03.txt
-:language: text
-```
-
 ```{literalinclude} ../../examples/03_second_order_finite_beta.py
 :language: python
 :caption: examples/03_second_order_finite_beta.py
