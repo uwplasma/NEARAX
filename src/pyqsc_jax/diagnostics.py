@@ -597,11 +597,7 @@ def _affine_B20(solution: NearAxisSolution) -> tuple[jax.Array, jax.Array]:
     return zero.B20, one.B20 - zero.B20
 
 
-def optimal_B2c_value(
-    solution: NearAxisSolution, *, degeneracy_tolerance: float = 1e-24
-) -> jax.Array:
-    """Return the exact B2c minimizing the nonconstant weighted-L2 B20."""
-
+def _B2c_fit(solution: NearAxisSolution, degeneracy_tolerance: float):
     if degeneracy_tolerance < 0:
         raise ValueError("degeneracy_tolerance must be nonnegative.")
     intercept, response = _affine_B20(solution)
@@ -611,9 +607,19 @@ def optimal_B2c_value(
     projected_response = response - jnp.sum(weights * response) / weight_sum
     denominator = jnp.sum(weights * projected_response**2)
     numerator = jnp.sum(weights * projected_intercept * projected_response)
-    return jnp.where(
-        denominator > degeneracy_tolerance, -numerator / denominator, solution.inputs.B2c
-    )
+    degenerate = denominator <= degeneracy_tolerance
+    # The inactive quotient must also be finite for reverse-mode AD.
+    safe_denominator = jnp.where(degenerate, 1.0, denominator)
+    optimum = jnp.where(degenerate, solution.inputs.B2c, -numerator / safe_denominator)
+    return optimum, intercept, response, denominator, degenerate
+
+
+def optimal_B2c_value(
+    solution: NearAxisSolution, *, degeneracy_tolerance: float = 1e-24
+) -> jax.Array:
+    """Return the exact B2c minimizing the nonconstant weighted-L2 B20."""
+
+    return _B2c_fit(solution, degeneracy_tolerance)[0]
 
 
 def optimize_B2c(
@@ -624,15 +630,7 @@ def optimize_B2c(
 ) -> B2cOptimizationResult:
     """Eliminate B2c analytically and return the fully recomputed solution."""
 
-    intercept, response = _affine_B20(solution)
-    weights = solution.geometry.d_l_d_phi
-    weight_sum = jnp.sum(weights)
-    projected_intercept = intercept - jnp.sum(weights * intercept) / weight_sum
-    projected_response = response - jnp.sum(weights * response) / weight_sum
-    denominator = jnp.sum(weights * projected_response**2)
-    numerator = jnp.sum(weights * projected_intercept * projected_response)
-    degenerate = denominator <= degeneracy_tolerance
-    optimum = jnp.where(degenerate, solution.inputs.B2c, -numerator / denominator)
+    optimum, intercept, response, denominator, degenerate = _B2c_fit(solution, degeneracy_tolerance)
     optimal = solve_second_order(_first_order_with_B2c(solution, optimum))
     if solution.inputs.order == 3:
         from pyqsc_jax.third_order import solve_third_order

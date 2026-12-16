@@ -161,6 +161,7 @@ def test_B20_diagnostics_are_consistent_norms():
     for function, kwargs, message in (
         (qsc.b20_diagnostics, {"smooth_maximum_power": 1}, "smooth_maximum_power"),
         (qsc.optimal_B2c_value, {"degeneracy_tolerance": -1.0}, "degeneracy_tolerance"),
+        (qsc.optimize_B2c, {"degeneracy_tolerance": -1.0}, "degeneracy_tolerance"),
     ):
         with pytest.raises(ValueError, match=message):
             function(solution, **kwargs)
@@ -265,3 +266,22 @@ def test_field_hessian_sine_harmonic_sensitivity():
     assert abs(slope) > 1e-6
     for step in (1e-4, 1e-5):
         np.testing.assert_allclose(slope, central_difference(objective, 0.1, step), rtol=1e-6)
+
+
+def test_flat_B2c_response_preserves_input_gradient(monkeypatch):
+    """An exactly constant response leaves the input B2c free."""
+    from pyqsc_jax import diagnostics
+
+    seed = solve_configuration("qa", nphi=15)
+    monkeypatch.setattr(
+        diagnostics, "_affine_B20", lambda sol: (sol.B20, jnp.full_like(sol.B20, sol.inputs.B2c))
+    )
+
+    def optima(x):
+        sol = replace(seed, inputs=replace(seed.inputs, B2c=x))
+        return jnp.stack([qsc.optimal_B2c_value(sol), qsc.optimize_B2c(sol).B2c_optimal])
+
+    x = jnp.asarray(0.0)
+    np.testing.assert_allclose(jax.jit(jax.jacrev(optima))(x), [1.0, 1.0])
+    for h in (1e-4, 1e-5):
+        np.testing.assert_allclose(central_difference(optima, x, h), [1.0, 1.0])
