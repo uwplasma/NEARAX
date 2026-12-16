@@ -273,3 +273,32 @@ def test_essos_boozer_boundary_and_field_hessian_layout():
     hessian = field.grad_grad_B_axis
     assert hessian.shape == (3, 3, 3, field.nphi)
     np.testing.assert_array_equal(jnp.moveaxis(hessian, -1, 0), field.solution.grad_grad_B_axis)
+
+
+def test_multiturn_boundary_gradient():
+    field = near_axis(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3, etabar=-0.9, nphi=15, order="r2")
+
+    def projection(offset):
+        x, y, z, _ = field.get_boundary(
+            r=0.01,
+            ntheta=5,
+            nphi=7,
+            ntheta_fourier=5,
+            mpol=2,
+            ntor=2,
+            phi_is_varphi=True,
+            phi_offset=offset,
+        )
+        return (0.4 * x - 0.3 * y + 0.2 * z)[1]
+
+    value_grad = jax.jit(jax.value_and_grad(lambda t: projection(t)[0]))
+    surface = jax.jit(projection)
+    for t in (-2 * np.pi, 3.7 * np.pi):
+        base = t - 2 * np.pi * round(t / (2 * np.pi))
+        np.testing.assert_allclose(surface(t), surface(base), atol=1e-11, rtol=0)
+        _, grad = value_grad(t)
+        np.testing.assert_allclose(grad, value_grad(base)[1], atol=1e-10, rtol=0)
+        h = 1e-5
+        fd = (surface(t + h) - surface(t - h)) / (2 * h)
+        assert abs(grad) > 1e-3
+        np.testing.assert_allclose(np.asarray(fd)[[0, -1]], grad, atol=1e-8, rtol=1e-6)
