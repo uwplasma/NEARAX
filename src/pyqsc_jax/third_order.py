@@ -14,6 +14,7 @@ import jax.numpy as jnp
 
 from pyqsc_jax.models import NearAxisSolution, ThirdOrderData
 from pyqsc_jax.second_order import MU0
+from pyqsc_jax.spectral import _untwist
 
 
 def _flux_constraint(solution: NearAxisSolution) -> jax.Array:
@@ -153,20 +154,12 @@ def solve_third_order(solution: NearAxisSolution) -> NearAxisSolution:
     Y3c1 = solution.Y1c * coefficient
     angle = -solution.helicity * inputs.axis.nfp * solution.varphi
 
-    def untwist(sine_coefficient, cosine_coefficient, harmonic):
-        sine = jnp.sin(harmonic * angle)
-        cosine = jnp.cos(harmonic * angle)
-        return (
-            sine_coefficient * cosine + cosine_coefficient * sine,
-            -sine_coefficient * sine + cosine_coefficient * cosine,
-        )
-
-    X3s1_untwisted, X3c1_untwisted = untwist(X3s1, X3c1, 1)
-    Y3s1_untwisted, Y3c1_untwisted = untwist(Y3s1, Y3c1, 1)
-    Z3s1_untwisted, Z3c1_untwisted = untwist(zeros, zeros, 1)
-    X3s3_untwisted, X3c3_untwisted = untwist(zeros, zeros, 3)
-    Y3s3_untwisted, Y3c3_untwisted = untwist(zeros, zeros, 3)
-    Z3s3_untwisted, Z3c3_untwisted = untwist(zeros, zeros, 3)
+    X3s1_untwisted, X3c1_untwisted = _untwist(X3s1, X3c1, angle)
+    Y3s1_untwisted, Y3c1_untwisted = _untwist(Y3s1, Y3c1, angle)
+    Z3s1_untwisted, Z3c1_untwisted = _untwist(zeros, zeros, angle)
+    X3s3_untwisted, X3c3_untwisted = _untwist(zeros, zeros, 3 * angle)
+    Y3s3_untwisted, Y3c3_untwisted = _untwist(zeros, zeros, 3 * angle)
+    Z3s3_untwisted, Z3c3_untwisted = _untwist(zeros, zeros, 3 * angle)
     third_order = ThirdOrderData(
         flux_constraint_coefficient=coefficient,
         B0_order_a_squared_to_cancel=B0_correction,
