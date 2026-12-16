@@ -302,3 +302,72 @@ def test_multiturn_boundary_gradient():
         fd = (surface(t + h) - surface(t - h)) / (2 * h)
         assert abs(grad) > 1e-3
         np.testing.assert_allclose(np.asarray(fd)[[0, -1]], grad, atol=1e-8, rtol=1e-6)
+
+
+def test_classic_positional_solution_and_aliases():
+    values = (
+        [1.0, 0.045],
+        [0.0, -0.045],
+        [0.0, 0.01],
+        [0.0, 0.02],
+        3,
+        -0.9,
+        0.01,
+        1.1,
+        0.2,
+        -1,
+        1,
+        15,
+        0.02,
+        0.03,
+        -200.0,
+        "r2",
+    )
+    names = "rc zs rs zc nfp etabar sigma0 B0 I2 sG spsi nphi B2s B2c p2 order".split()
+    positional = qsc.Qsc(*values)
+    keyword = qsc.Qsc(**dict(zip(names, values, strict=True)))
+    assert isinstance(positional, qsc.NearAxisSolution)
+    for a, b in zip(jax.tree.leaves(positional), jax.tree.leaves(keyword), strict=True):
+        np.testing.assert_array_equal(a, b)
+    for name, value in zip(names[:-1], values[:-1], strict=True):
+        np.testing.assert_array_equal(getattr(positional, name), value)
+    assert positional.nfourier == 2
+    assert positional.order == "r2"
+    assert positional.lasym
+    assert positional.d_d_varphi is positional.geometry.d_d_varphi
+    assert positional.R0p is positional.geometry.samples.d_R_d_phi
+    assert positional.Z0p is positional.geometry.samples.d_Z_d_phi
+    assert positional.d_l_d_varphi is positional.geometry.abs_G0_over_B0
+    np.testing.assert_array_equal(positional.inv_L_grad_B, 1 / positional.L_grad_B)
+
+
+def test_classic_paper_override_stays_traced(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    class Presets:
+        @classmethod
+        def from_paper(cls, name, **kwargs):
+            assert name == "r1 section 5.1"
+            return cls(**{**R1_QA, **kwargs})
+
+    monkeypatch.setitem(sys.modules, "qsc", SimpleNamespace(Qsc=Presets))
+
+    def transform(eta):
+        return qsc.Qsc.from_paper("r1 section 5.1", etabar=eta, nphi=15).iota
+
+    derivative = jax.jit(jax.grad(transform))(-0.9)
+    for h in (1e-4, 1e-5):
+        fd = (transform(-0.9 + h) - transform(-0.9 - h)) / (2 * h)
+        np.testing.assert_allclose(derivative, fd, rtol=1e-6)
+    monkeypatch.setitem(sys.modules, "qsc", None)
+    with pytest.raises(ImportError, match="qsc"):
+        transform(-0.9)
+
+
+def test_classic_paper_with_upstream():
+    classic = pytest.importorskip("qsc")
+    for name in ("r1 section 5.1", "precise QA", "precise QH"):
+        expected = classic.Qsc.from_paper(name, nphi=31)
+        actual = qsc.Qsc.from_paper(name, nphi=31)
+        np.testing.assert_allclose(actual.iota, expected.iota, atol=1e-10, rtol=0)

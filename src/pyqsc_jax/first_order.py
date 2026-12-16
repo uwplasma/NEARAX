@@ -314,12 +314,56 @@ def _solve(
 def Qsc(
     rc: ArrayLike,
     zs: ArrayLike,
-    *,
     rs: ArrayLike = (),
     zc: ArrayLike = (),
     nfp: int = 1,
-    **kwargs: Any,
+    etabar: ArrayLike = 1.0,
+    sigma0: ArrayLike = 0.0,
+    B0: ArrayLike = 1.0,
+    I2: ArrayLike = 0.0,
+    sG: int = 1,
+    spsi: int = 1,
+    nphi: int = 61,
+    B2s: ArrayLike = 0.0,
+    B2c: ArrayLike = 0.0,
+    p2: ArrayLike = 0.0,
+    order: int | str = "r1",
+    *,
+    diagnostics: bool = False,
+    root_options: RootSolveOptions = DEFAULT_ROOT_OPTIONS,
 ) -> NearAxisSolution:
-    """pyQSC-familiar convenience constructor for the immutable solution."""
+    """Solve in classic pyQSC argument order and return an immutable solution.
 
-    return solve(axis=Axis(rc=rc, rs=rs, zc=zc, zs=zs, nfp=nfp), **kwargs)
+    With the optional ``qsc`` package installed, ``Qsc.from_paper(name, **overrides)``
+    uses its published input sets with the JAX solver. Keep the name static.
+    """
+    return solve(
+        axis=Axis(rc=rc, rs=rs, zc=zc, zs=zs, nfp=nfp),
+        etabar=etabar,
+        sigma0=sigma0,
+        B0=B0,
+        I2=I2,
+        sG=sG,
+        spsi=spsi,
+        nphi=nphi,
+        B2s=B2s,
+        B2c=B2c,
+        p2=p2,
+        order=order,
+        diagnostics=diagnostics,
+        root_options=root_options,
+    )
+
+
+def _from_paper(name: str | int, **overrides: Any) -> NearAxisSolution:
+    """Supply the JAX constructor to pyQSC's classmethod so overrides stay traced."""
+    try:
+        from qsc import Qsc as ClassicQsc
+    except ModuleNotFoundError as exc:
+        if exc.name != "qsc":
+            raise
+        raise ImportError("Install qsc to use Qsc.from_paper.") from exc
+    return ClassicQsc.from_paper.__func__(Qsc, name, **overrides)
+
+
+Qsc.from_paper = _from_paper

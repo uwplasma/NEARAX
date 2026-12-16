@@ -324,6 +324,12 @@ class NearAxisSolution:
     )
 
     def __getattr__(self, name: str):
+        if name in ("rc", "zs", "rs", "zc", "nfp", "nfourier"):
+            return getattr(self.axis, name)
+        if name in ("etabar", "sigma0", "B0", "I2", "sG", "spsi", "nphi", "B2s", "B2c", "p2"):
+            return getattr(self.inputs, name)
+        if name in ("d_d_phi", "d_d_varphi", "d_l_d_phi"):
+            return getattr(self.geometry, name)
         if name in self._SECOND_ORDER_NAMES:
             second_order = object.__getattribute__(self, "second_order")
             if second_order is None:
@@ -403,6 +409,35 @@ class NearAxisSolution:
     @property
     def Z0(self) -> jax.Array:
         return self.geometry.samples.Z
+
+    @property
+    def order(self) -> str:
+        return f"r{self.inputs.order}"
+
+    @property
+    def R0p(self) -> jax.Array:
+        return self.geometry.samples.d_R_d_phi
+
+    @property
+    def Z0p(self) -> jax.Array:
+        return self.geometry.samples.d_Z_d_phi
+
+    @property
+    def d_l_d_varphi(self) -> jax.Array:
+        return self.geometry.abs_G0_over_B0
+
+    @property
+    def inv_L_grad_B(self) -> jax.Array:
+        return 1 / self.L_grad_B
+
+    @property
+    def lasym(self) -> jax.Array:
+        return (
+            jnp.any(self.rs != 0)
+            | jnp.any(self.zc != 0)
+            | (self.sigma0 != 0)
+            | ((self.inputs.order > 1) & (self.B2s != 0))
+        )
 
     @property
     def curvature(self) -> jax.Array:
