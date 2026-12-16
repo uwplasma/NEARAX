@@ -12,12 +12,6 @@ and the remainder indicators ({doc}`../theory/plasma_field`).
 Total, plasma and external field in the Frenet frame. The transverse plasma and external components cancel; the total is tangential.
 ```
 
-Output:
-
-```{literalinclude} output/10.txt
-:language: text
-```
-
 ```{literalinclude} ../../examples/10_plasma_external_field_jet.py
 :language: python
 :caption: examples/10_plasma_external_field_jet.py

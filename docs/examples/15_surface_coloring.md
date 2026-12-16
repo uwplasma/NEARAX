@@ -12,12 +12,6 @@ toroidal field with a 1 mT vertical error field. Any callable returning Cartesia
 Left: near-axis $|B|$. Right: relative normal field of the external field.
 ```
 
-Output:
-
-```{literalinclude} output/15.txt
-:language: text
-```
-
 ```{literalinclude} ../../examples/15_surface_coloring.py
 :language: python
 :caption: examples/15_surface_coloring.py

@@ -1,11 +1,5 @@
 # Development
 
-```{toctree}
-:maxdepth: 1
-
-changelog
-```
-
 ## Running the tests
 
 ```bash
@@ -17,19 +11,7 @@ PYQSC_RUN_VMEX=1 python -m pytest tests/integration        # live VMEX
 PYQSC_VMEC_EXECUTABLE=/path/to/xvmec python -m pytest tests/integration   # rerun VMEC
 ```
 
-At commit `56e1f1c` on an Apple arm64 CPU (Python 3.11, JAX 0.9.2) the suite has 236
-tests: 232 pass and 4 are skipped (the live VMEC and VMEX runs), in about 3.5 minutes,
-with 99 % line and branch coverage of `src/pyqsc_jax` (the CI gate is 95 %).
-
-| directory | tests | what they check |
-|---|---:|---|
-| `tests/unit` | 97 | spectral operators, axis and solver semantics (failure reporting, NaN derivatives of failed solves, condition estimates), VMEC export and MPOL round trip, VMEX bridge with a stub, plotting |
-| `tests/physics` | 89 | first, second and third order, field jet, singular radius, Mercier, $B_{20}$ and exact $B_{2c}$, plasma source, field, gradient and Hessian |
-| `tests/regression` | 13 | stored pyQSC reference arrays |
-| `tests/compatibility` | 13 | the ESSOS adapter contract |
-| `tests/examples` | 13 | every `examples/NN_*.py` runs headless in a clean directory |
-| `tests/numerics` | 6 | implicit JVP/VJP against finite differences |
-| `tests/integration` | 5 | frozen VMEC `wout`, live VMEC and VMEX runs (optional) |
+The coverage gate is 95%. Run `pytest --collect-only` for the current test inventory.
 
 ## Validation summary
 
@@ -70,8 +52,10 @@ angular convergence; JIT and radius JVPs. Resolved-volume Biot-Savart references
 predicted $a^4|\log a|$ error, VMEC2000 radius scans and the benchmarks are in
 [plasma-coil-fields](https://github.com/rogeriojorge/plasma-coil-fields/tree/pyqsc-jax-validation/pyqsc_jax_validation).
 
-**VMEC.** A frozen VMEC 9.0 `wout` for the QA example at $r = 0.0025$ m is checked on
-every run (checksum, normal termination, force residuals, on-axis $\iota$ within 0.06 %).
+**VMEC.** The QA regression checks the input checksum, VMEC 9.0 termination status,
+force residuals and on-axis $\iota$ at $r=0.0025$ m (relative tolerance 0.001).
+Set `PYQSC_VMEC_REFERENCE` to the original NetCDF file to verify its digest and
+compare the saved scalars with the raw arrays.
 With `PYQSC_VMEC_EXECUTABLE` set, the vacuum case and a finite-pressure, zero-current
 database case are regenerated and rerun.
 
@@ -84,10 +68,9 @@ python -m sphinx -W -b html docs docs/_build/html
 ```
 
 `make_all.py` runs `measurements.py` (the numbers above and the convergence and overview
-figures) and `fig_examples.py` (every example script, its figure and printed output).
+figures) and `fig_examples.py` (every example script, its figure).
 Quoted numbers enter the pages as MyST substitutions from
-`docs/_static/figures/measurements.json`, whose `_provenance` entry records the commit and
-versions that produced them. Rerun the scripts after any change to the numerics.
+`docs/_static/figures/measurements.json`. Rerun the scripts after any change to the numerics.
 
 ## Conventions for contributors
 

@@ -75,7 +75,7 @@ $h$ is counted from quadrant crossings of the $(n_R, n_Z)$ components of the nor
 zero for quasi-axisymmetry (QA) and nonzero for quasi-helical symmetry (QH); for the
 four-period QH example of {cite:t}`landreman2019numerical` it gives $N =$ {{ qh_helicity }},
 $\iota =$ {{ qh_iota }} and $\iota_N =$ {{ qh_iotaN }}. The expansion uses the helical angle
-$\vartheta = \theta - N n_\mathrm{fp}\varphi$, in which the field strength is
+$\vartheta = \theta + N n_\mathrm{fp}\varphi$, in which the field strength is
 
 $$
 B(r,\vartheta,\varphi) = B_0\left[1 + r\bar\eta\cos\vartheta\right]

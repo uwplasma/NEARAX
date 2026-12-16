@@ -28,8 +28,7 @@ database = qsc.Qsc(
 stock = qsc.optimize_B2c(database)
 print("Loading the independently optimized Fourier axis...")
 # Eight-mode axis refined from 57409 by exact B2c elimination and bounded least squares
-# on the B20 anomaly (the optimizer itself is preserved on the
-# preserve/pr2-before-refactor-2026-09-27 branch; the result is reproduced here).
+# on the B20 anomaly.
 optimized = qsc.Qsc(
     rc=[
         1.0,

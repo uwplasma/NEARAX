@@ -8,8 +8,7 @@ Sources:
 - ``database_*`` and ``plasma_stellarator``: stellarator database of Curvo et al.
   (2025), https://stellarator.physics.wisc.edu/app/plot/<id>.
 - ``b20_optimized_good``: eight-mode QH refinement of database configuration 57409 by
-  exact B2c elimination and bounded least squares (preserved optimizer on
-  ``origin/preserve/pr2-before-refactor-2026-09-27``).
+  exact B2c elimination and bounded least squares.
 - ``plasma_dominant_channel``: synthetic finite-beta circular channel used for
   plasma-field validation.
 """

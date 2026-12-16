@@ -11,12 +11,6 @@ angle-inversion and reconstruction diagnostics. The file is not run through VMEC
 Boundary cross-sections at uniform cylindrical angles (left) and the sorted Fourier spectrum (right).
 ```
 
-Output:
-
-```{literalinclude} output/13.txt
-:language: text
-```
-
 ```{literalinclude} ../../examples/13_vmec_export.py
 :language: python
 :caption: examples/13_vmec_export.py

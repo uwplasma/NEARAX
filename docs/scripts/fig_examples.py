@@ -1,11 +1,4 @@
-"""Run every ``examples/NN_*.py`` script and keep its figure and printed output.
-
-Each script runs in a fresh process inside a temporary directory, exactly as a
-user would run it. Its PNG is downscaled and palette-compressed into
-``docs/_static/figures/example_NN.png`` and its standard output is stored in
-``docs/examples/output/NN.txt`` for the example pages. Scripts that need the
-network (00) or VMEX (14) are skipped with a message when that is unavailable.
-"""
+"""Run the examples and compress their figures for the documentation."""
 
 from __future__ import annotations
 
@@ -17,7 +10,6 @@ from pathlib import Path
 
 from common import FIGURE_DIR, ROOT, compress, record
 
-OUTPUT_TEXT = ROOT / "docs" / "examples" / "output"
 MAX_WIDTH = 1100
 
 # plt.show() is replaced so that scripts which only show a figure still leave a PNG.
@@ -70,15 +62,11 @@ def run(script: Path) -> tuple[bool, str]:
 
 
 def main() -> None:
-    OUTPUT_TEXT.mkdir(parents=True, exist_ok=True)
     ran = []
     for script in sorted((ROOT / "examples").glob("[0-9][0-9]_*.py")):
         number = script.name[:2]
         ok, text = run(script)
-        # Drop the machine-specific "saved:" lines and absolute paths.
-        lines = [line for line in text.splitlines() if not line.startswith("saved:")]
         if ok:
-            (OUTPUT_TEXT / f"{number}.txt").write_text("\n".join(lines) + "\n")
             ran.append(number)
             print(f"{script.name}: ok")
         else:

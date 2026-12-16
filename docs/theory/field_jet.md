@@ -40,20 +40,20 @@ $$
 $$
 
 $$
-P = p_0 + p_1q_1 + C_{11}q_1^2 + C_{22}q_2^2,\qquad
+P = p_0 + p_1q_1 + C_{11}q_1^2 + C_{12}q_1q_2 + C_{22}q_2^2,\qquad
 p_0 = \frac{B_0^2}{G_0},\quad p_1 = \frac{2B_0^2\bar\eta}{G_0},
 $$
 
 $$
 \begin{aligned}
 C_{11} &= \frac{B_0^2\bar\eta^2 + 2B_0(B_{20} + B_{2c})}{G_0} - F,\qquad
-C_{22} = \frac{2B_0(B_{20} - B_{2c})}{G_0} - F,\\
+C_{12} = \frac{4B_0B_{2s}}{G_0},\\
+C_{22} &= \frac{2B_0(B_{20} - B_{2c})}{G_0} - F,\\
 F &= \frac{B_0^2(G_2 + \iota I_2)}{G_0^2}.
 \end{aligned}
 $$
 
-The $q_1q_2$ term $4B_0B_{2s}/G_0$ of $P$ is not included, so the Hessian assumes
-$B_{2s} = 0$ (always the case for stellarator symmetry).
+The mixed derivative of $P\mathbf V$ includes $C_{12}\mathbf V_0$. This contribution vanishes for stellarator symmetry ($B_{2s}=0$).
 
 **Periodicity.** Cylindrical components are periodic over a field period; fixed Cartesian
 components are not, because the cylindrical basis rotates. A vector

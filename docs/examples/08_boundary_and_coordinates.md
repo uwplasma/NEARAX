@@ -12,12 +12,6 @@ Builds a second-order field with the pyQSC-style adapter
 The boundary in 3-D and its $\phi = 0$ cross-section.
 ```
 
-Output:
-
-```{literalinclude} output/08.txt
-:language: text
-```
-
 ```{literalinclude} ../../examples/08_boundary_and_coordinates.py
 :language: python
 :caption: examples/08_boundary_and_coordinates.py

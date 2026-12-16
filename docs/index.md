@@ -56,7 +56,7 @@ The public names exported by `pyqsc_jax`.
 :::{grid-item-card} Development
 :link: development/index
 :link-type: doc
-Tests, validation numbers and the changelog.
+Tests and validation results.
 :::
 ::::
 

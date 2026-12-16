@@ -13,12 +13,6 @@ about $2.4\times10^8$.
 $B_{20}$ anomaly of the database axis (left) and the refined axis (right).
 ```
 
-Output:
-
-```{literalinclude} output/06.txt
-:language: text
-```
-
 ```{literalinclude} ../../examples/06_optimize_axis_B20.py
 :language: python
 :caption: examples/06_optimize_axis_B20.py

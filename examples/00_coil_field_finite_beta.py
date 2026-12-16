@@ -1,8 +1,4 @@
-"""Solve a finite-beta database configuration to third order and plot its field and surfaces.
-
-Use --offline for the bundled configuration 52521."""
-
-import argparse
+"""Solve bundled finite-beta configuration 52521 and plot the field and surfaces."""
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -10,37 +6,24 @@ import numpy as np
 import pyqsc_jax as qscX
 from pyqsc_jax.plotting import plot_axis, surface_coordinates
 
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument(
-    "--offline", action="store_true", help="Use configuration 52521 without network access."
+# Rounded configuration 52521 from the plasma_stellarator regression case.
+config = dict(
+    rc1=-0.5415884,
+    rc2=0.029195854,
+    rc3=0.0048646266,
+    zs1=-0.57113713,
+    zs2=0.029922731,
+    zs3=0.0041398546,
+    nfp=4,
+    etabar=1.1396117,
+    B2c=-0.050057083,
+    p2=-28248.188,
 )
-if parser.parse_args().offline:
-    # Rounded configuration 52521 from the plasma_stellarator regression case.
-    config = dict(
-        rc1=-0.5415884,
-        rc2=0.029195854,
-        rc3=0.0048646266,
-        zs1=-0.57113713,
-        zs2=0.029922731,
-        zs3=0.0041398546,
-        nfp=4,
-        etabar=1.1396117,
-        B2c=-0.050057083,
-        p2=-28248.188,
-    )
-    print("Using offline configuration 52521")
-else:
-    import requests
-
-    url = "https://stellarator.physics.wisc.edu/backend/api/download/139379?format=json"
-    response = requests.get(url, timeout=30)
-    response.raise_for_status()
-    config = response.json()
 nphi = 51
 ntheta = 51
 arrow_length = 0.2
 
-print("Solving configuration...")
+print("Solving configuration 52521...")
 solution = qscX.Qsc(
     rc=[1, config["rc1"], config["rc2"], config["rc3"]],
     zs=[0, config["zs1"], config["zs2"], config["zs3"]],

@@ -12,12 +12,6 @@ machinery is needed ({doc}`../user_guide/differentiation`).
 $\sigma$ for the target transform.
 ```
 
-Output:
-
-```{literalinclude} output/04.txt
-:language: text
-```
-
 ```{literalinclude} ../../examples/04_target_iota.py
 :language: python
 :caption: examples/04_target_iota.py
