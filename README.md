@@ -1,6 +1,7 @@
 # pyQSC_JAX
 
 [![Tests](https://github.com/uwplasma/pyQSC_JAX/actions/workflows/tests.yml/badge.svg)](https://github.com/uwplasma/pyQSC_JAX/actions/workflows/tests.yml)
+[![Coverage](https://codecov.io/gh/uwplasma/pyQSC_JAX/graph/badge.svg)](https://codecov.io/gh/uwplasma/pyQSC_JAX)
 [![Docs](https://readthedocs.org/projects/pyqsc-jax/badge/?version=latest)](https://pyqsc-jax.readthedocs.io/)
 [![PyPI](https://img.shields.io/pypi/v/pyqsc-jax.svg)](https://pypi.org/project/pyqsc-jax/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)

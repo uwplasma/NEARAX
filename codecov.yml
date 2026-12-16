@@ -1,0 +1,3 @@
+# Coverage is reported through commit statuses and the README badge.
+# Codecov posts no pull-request comments.
+comment: false
