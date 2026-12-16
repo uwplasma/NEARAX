@@ -1,0 +1,8 @@
+# Landreman and Sengupta (2019), section 5.1
+rc = [1.0, 0.155, 0.0102]
+zs = [0.0, 0.154, 0.0111]
+nfp = 2
+etabar = 0.64
+B2c = -0.00322
+order = "r2"
+nphi = 61
