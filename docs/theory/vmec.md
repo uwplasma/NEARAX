@@ -73,6 +73,7 @@ The export is a fixed-boundary input at a chosen radius. The on-axis $\iota$ of 
 resulting equilibrium agrees with the near-axis value only asymptotically, with an error
 that grows like $r^2$; VMEC2000 9.0 runs of the QA example, kept in the study repository
 [plasma-coil-fields](https://github.com/rogeriojorge/plasma-coil-fields/tree/pyqsc-jax-validation/pyqsc_jax_validation), give relative differences of
-0.06 % at $r = 0.0025$ m and 17 % at $r = 0.03$ m. The test suite rereads the frozen
-$r = 0.0025$ m `wout` file on every run. Agreement at small
+0.06 % at $r = 0.0025$ m and 17 % at $r = 0.03$ m. The default test uses the saved
+on-axis transform at $r = 0.0025$ m. Set `PYQSC_VMEC_REFERENCE` to check the
+original `wout` file. Agreement at small
 radius does not make a truncated boundary accurate far from the axis.

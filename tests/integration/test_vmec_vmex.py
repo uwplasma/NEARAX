@@ -43,7 +43,7 @@ def test_frozen_vmec_wout_recovers_near_axis_iota():
         hashlib.sha256(vmec_input.read_bytes()).hexdigest()
         == "5444b159de7562681363f65426e814fb46c11437cf3d1b31e5c20ba7c1fbedc1"
     )
-    result = {
+    expected = {
         "ier_flag": 0,
         "iota_axis": 0.418543069691998,
         "fsqr": 7.589358862704765e-11,
@@ -58,14 +58,12 @@ def test_frozen_vmec_wout_recovers_near_axis_iota():
             hashlib.sha256(wout.read_bytes()).hexdigest()
             == "0bbbb1e7681462aec1c6b726edc8d20dc1c18ce00116174159ae330d7ee73835"
         )
-        assert _read_vmec_result(wout) == result
+        assert _read_vmec_result(wout) == expected
     solution = qsc.Qsc(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3, etabar=-0.9, nphi=121, order="r2")
-    relative_iota_error = abs(result["iota_axis"] - float(solution.iota)) / abs(
+    relative_iota_error = abs(expected["iota_axis"] - float(solution.iota)) / abs(
         float(solution.iota)
     )
 
-    assert result["ier_flag"] == 0
-    assert max(result["fsqr"], result["fsqz"], result["fsql"]) < 1.0e-9
     assert relative_iota_error < 1.0e-3
 
 
