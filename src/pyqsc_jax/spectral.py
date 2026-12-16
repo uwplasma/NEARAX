@@ -112,3 +112,9 @@ def fourier_interpolate(
     if jnp.issubdtype(values.dtype, jnp.floating):
         return jnp.real(result)
     return result
+
+
+def _untwist(s: jax.Array, c: jax.Array, phase: jax.Array) -> tuple[jax.Array, jax.Array]:
+    """Rotate a sine/cosine pair by the harmonic's signed helical phase."""
+    sine, cosine = jnp.sin(phase), jnp.cos(phase)
+    return s * cosine + c * sine, -s * sine + c * cosine

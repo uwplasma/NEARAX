@@ -10,6 +10,7 @@ import jax.numpy as jnp
 from pyqsc_jax.geometry import Axis, AxisGeometry, compute_axis_geometry
 from pyqsc_jax.models import NearAxisInputs, NearAxisSolution, RootSolveReport
 from pyqsc_jax.solvers import DEFAULT_ROOT_OPTIONS, RootSolveOptions, implicit_dense_root
+from pyqsc_jax.spectral import _untwist
 
 ArrayLike = Any
 
@@ -113,12 +114,8 @@ def first_order_solution(
     Y1c = inputs.sG * inputs.spsi * geometry.curvature * sigma / inputs.etabar
 
     untwisting_angle = -helicity * inputs.axis.nfp * geometry.varphi
-    sine = jnp.sin(untwisting_angle)
-    cosine = jnp.cos(untwisting_angle)
-    X1s_untwisted = X1s * cosine + X1c * sine
-    X1c_untwisted = -X1s * sine + X1c * cosine
-    Y1s_untwisted = Y1s * cosine + Y1c * sine
-    Y1c_untwisted = -Y1s * sine + Y1c * cosine
+    X1s_untwisted, X1c_untwisted = _untwist(X1s, X1c, untwisting_angle)
+    Y1s_untwisted, Y1c_untwisted = _untwist(Y1s, Y1c, untwisting_angle)
 
     p = X1s**2 + X1c**2 + Y1s**2 + Y1c**2
     q = X1s * Y1c - X1c * Y1s

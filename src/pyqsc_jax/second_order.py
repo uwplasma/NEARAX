@@ -7,6 +7,7 @@ import jax.numpy as jnp
 
 from pyqsc_jax.models import NearAxisSolution, SecondOrderData
 from pyqsc_jax.solvers import implicit_dense_linear_solve
+from pyqsc_jax.spectral import _untwist
 
 MU0 = 4e-7 * jnp.pi
 
@@ -295,18 +296,10 @@ def solve_second_order(
     d_Y1c_d_varphi = D @ Y1c
     d_Y1s_d_varphi = D @ Y1s
     untwisting_angle = -first_order.helicity * inputs.axis.nfp * first_order.varphi
-    sine = jnp.sin(2 * untwisting_angle)
-    cosine = jnp.cos(2 * untwisting_angle)
-
-    def untwist(sine_coefficient, cosine_coefficient):
-        return (
-            sine_coefficient * cosine + cosine_coefficient * sine,
-            -sine_coefficient * sine + cosine_coefficient * cosine,
-        )
-
-    X2s_untwisted, X2c_untwisted = untwist(X2s, X2c)
-    Y2s_untwisted, Y2c_untwisted = untwist(Y2s, Y2c)
-    Z2s_untwisted, Z2c_untwisted = untwist(Z2s, Z2c)
+    phase = 2 * untwisting_angle
+    X2s_untwisted, X2c_untwisted = _untwist(X2s, X2c, phase)
+    Y2s_untwisted, Y2c_untwisted = _untwist(Y2s, Y2c, phase)
+    Z2s_untwisted, Z2c_untwisted = _untwist(Z2s, Z2c, phase)
     second_order = SecondOrderData(
         linear_report=linear_report,
         V1=V1,
