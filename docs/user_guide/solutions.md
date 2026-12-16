@@ -3,12 +3,20 @@
 ## Inputs
 
 {func}`pyqsc_jax.solve` takes an {class}`~pyqsc_jax.Axis` and keyword scalars;
-{func}`pyqsc_jax.Qsc` takes `rc, zs` (and optionally `rs, zc`) and `nfp` directly.
+{func}`pyqsc_jax.Qsc` accepts the classic positional order
+`rc, zs, rs, zc, nfp, etabar, sigma0, B0, I2, sG, spsi, nphi, B2s, B2c, p2, order`.
+The JAX options `root_options` and `diagnostics` are keyword-only.
+
+Install the optional `qsc` package for published configurations. For example,
+`Qsc.from_paper("precise QA", nphi=31)` gets the input defaults from pyQSC and
+solves with JAX. Keep the name static when tracing. The returned solution exposes
+the input coefficients directly, `order` as a string, `R0p` and `Z0p` in cylindrical
+angle, the differentiation matrices, `d_l_d_varphi`, `inv_L_grad_B` and `lasym`.
 
 | argument | default | meaning | kind |
 |---|---|---|---|
 | `axis` / `rc, rs, zc, zs, nfp` | | axis Fourier series (m) | coefficients traced, `nfp` static |
-| `etabar` | required | first-order field strength $\bar\eta$ (1/m) | traced |
+| `etabar` | required by `solve`, 1 for `Qsc` | first-order field strength $\bar\eta$ (1/m) | traced |
 | `B0` | 1 | on-axis field (T) | traced |
 | `sigma0` | 0 | $\sigma(0)$ | traced |
 | `I2` | 0 | current coefficient (T/m) | traced |
