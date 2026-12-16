@@ -309,7 +309,9 @@ class near_axis:  # noqa: N801
         nu1c = X1c * (bR * Z0p - bZ * R0p) / R0 + Y1c * (nZ * R0p - nR * Z0p) / R0
         nu1s = X1s * (bR * Z0p - bZ * R0p) / R0 + Y1s * (nZ * R0p - nR * Z0p) / R0
         nu = nu0 + r * (nu1c * jnp.cos(theta) + nu1s * jnp.sin(theta))
-        return phi + nu - varphi
+        # atan2 returns a principal angle even for targets beyond the first turn.
+        difference = phi + nu - varphi
+        return jnp.arctan2(jnp.sin(difference), jnp.cos(difference))
 
     def _frenet_displacements(
         self, r: ArrayLike, theta: ArrayLike
