@@ -249,3 +249,27 @@ def test_helical_field_components(case, spsi, sG):
         np.testing.assert_allclose(sup[1] + shift * sup[2], field.iota * sup[2], atol=1e-13)
         np.testing.assert_allclose(field.jacobian(point) * sup[2], spsi * r * field.B0)
         assert jnp.isfinite(jax.grad(lambda x: field.B_contravariant(x)[2])(point)[0])
+
+
+def test_essos_boozer_boundary_and_field_hessian_layout():
+    """The ESSOS adapter returns closed surfaces and keeps the sample axis last."""
+
+    field = standard_field(order="r2", B2c=0.01, p2=-1.0e3)
+    x, y, z, radius = field.get_boundary(
+        r=0.01,
+        ntheta=6,
+        nphi=8,
+        ntheta_fourier=5,
+        mpol=2,
+        ntor=2,
+        phi_is_varphi=True,
+        phi_offset=0.13,
+    )
+    np.testing.assert_allclose(jnp.hypot(x, y), radius, rtol=1e-13)
+    for component in (x, y, z):
+        assert component.shape == (6, 8) and np.isfinite(component).all()
+        np.testing.assert_allclose(component[:, 0], component[:, -1], atol=1e-12)
+        np.testing.assert_allclose(component[0], component[-1], atol=1e-12)
+    hessian = field.grad_grad_B_axis
+    assert hessian.shape == (3, 3, 3, field.nphi)
+    np.testing.assert_array_equal(jnp.moveaxis(hessian, -1, 0), field.solution.grad_grad_B_axis)
