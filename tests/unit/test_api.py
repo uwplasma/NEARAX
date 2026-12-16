@@ -371,3 +371,20 @@ def test_classic_paper_with_upstream():
         expected = classic.Qsc.from_paper(name, nphi=31)
         actual = qsc.Qsc.from_paper(name, nphi=31)
         np.testing.assert_allclose(actual.iota, expected.iota, atol=1e-10, rtol=0)
+
+
+def test_paper_presets_preserve_missing_dependency_error(monkeypatch):
+    """An installed qsc with a missing dependency needs a different remedy."""
+    import builtins
+
+    original = builtins.__import__
+
+    def broken_provider(name, *args, **kwargs):
+        if name == "qsc":
+            raise ModuleNotFoundError("missing dependency", name="scipy")
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", broken_provider)
+    with pytest.raises(ModuleNotFoundError) as exc:
+        qsc.Qsc.from_paper("precise QA")
+    assert exc.value.name == "scipy"
