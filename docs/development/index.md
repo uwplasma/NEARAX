@@ -52,12 +52,13 @@ angular convergence; JIT and radius JVPs. Resolved-volume Biot-Savart references
 predicted $a^4|\log a|$ error, VMEC2000 radius scans and the benchmarks are in
 [plasma-coil-fields](https://github.com/rogeriojorge/plasma-coil-fields/tree/pyqsc-jax-validation/pyqsc_jax_validation).
 
-**VMEC.** The QA regression checks the input checksum, VMEC 9.0 termination status,
-force residuals and on-axis $\iota$ at $r=0.0025$ m (relative tolerance 0.001).
+**VMEC.** The QA regression checks the input checksum and compares the computed
+transform with the saved VMEC 9.0 on-axis $\iota$ at $r=0.0025$ m (relative tolerance 0.001).
 Set `PYQSC_VMEC_REFERENCE` to the original NetCDF file to verify its digest and
-compare the saved scalars with the raw arrays.
+compare the saved scalars, including solver status and force residuals, with the raw arrays.
 With `PYQSC_VMEC_EXECUTABLE` set, the vacuum case and a finite-pressure, zero-current
-database case are regenerated and rerun.
+database case are regenerated and rerun. These tests check solver status and force
+residuals from the new output files.
 
 ## Documentation
 
