@@ -49,12 +49,25 @@ grad = jax.grad(lambda e: qsc.solve(axis=solution.axis, etabar=e, B2c=-0.00322,
                                     order=2, nphi=61).B20_variation)(0.64)
 ```
 
-From the repository root, run the same case with `pyqsc-jax examples/qa.toml`
-after installation. The [TOML file](examples/qa.toml) uses the scalar and array
-arguments of `Qsc` as top-level keys. The command enables 64-bit precision and
-prints one JSON record with iota, axis length, maximum elongation and the sigma
-residual. Second and third order add the B20 variation and singular radius.
-A failed solve exits with an error. Use Python for gradients and `root_options`.
+Save the inputs below as `case.toml` and run `pyqsc-jax case.toml` after
+installation. Use top-level `Qsc` keywords with numeric arrays for the axis,
+integers for counts and signs, and a boolean for `diagnostics`.
+
+```toml
+rc = [1.0, 0.155, 0.0102]
+zs = [0.0, 0.154, 0.0111]
+nfp = 2
+etabar = 0.64
+B2c = -0.00322
+order = "r2"
+nphi = 61
+```
+
+The command enables 64-bit precision and prints a JSON record with iota,
+axis length, maximum elongation and the sigma residual. Second and third
+order add B20 variation and singular radius. Third order also reports the
+flux constraint residual. Invalid input or a failed solve exits with an error.
+Use Python for gradients and `root_options`.
 
 ## Results at a glance
 
