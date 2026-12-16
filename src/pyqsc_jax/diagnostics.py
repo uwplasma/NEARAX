@@ -99,6 +99,8 @@ def total_field_jet(solution: NearAxisSolution) -> FieldJet:
     C11 = (
         inputs.B0**2 * inputs.etabar**2 + 2 * inputs.B0 * (r2.B20 + inputs.B2c)
     ) / solution.G0 - flux_term
+    # In u = r cos(theta), v = r sin(theta), the B2s term in B is 2 B2s u v.
+    C12 = 4 * inputs.B0 * inputs.B2s / solution.G0
     C22 = 2 * inputs.B0 * (r2.B20 - inputs.B2c) / solution.G0 - flux_term
 
     field_coordinate_gradient_cylindrical = jnp.stack(
@@ -112,7 +114,7 @@ def total_field_jet(solution: NearAxisSolution) -> FieldJet:
         (0, 1): p1 * derivative(V0) + p0 * derivative(V1),
         (0, 2): p0 * derivative(V2),
         (1, 1): 2 * C11[:, None] * V0 + 2 * p1 * V1 + p0 * V11,
-        (1, 2): p1 * V2 + p0 * V12,
+        (1, 2): C12 * V0 + p1 * V2 + p0 * V12,
         (2, 2): 2 * C22[:, None] * V0 + p0 * V22,
     }
     for (first, second), value in coordinate_hessian_values.items():
