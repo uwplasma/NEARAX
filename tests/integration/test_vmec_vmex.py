@@ -251,3 +251,47 @@ def test_qh_magnetic_well_gradient_from_near_axis_inputs():
     for h in (1e-4, 3e-5):
         fd = [(well(x + d) - well(x - d)) / (2 * d[i]) for i, d in enumerate(jnp.diag(h * x))]
         np.testing.assert_allclose(grad, fd, rtol=5e-5, atol=0, equal_nan=False)
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+@pytest.mark.skipif(not RUN_VMEX, reason="Set PYQSC_RUN_VMEX=1 for live VMEX tests.")
+def test_qh_released_m1_well_against_vmec(tmp_path):
+    """Compare ordinary forward solves. The implicit gradient uses a held m=1 family."""
+    executable = os.environ.get("PYQSC_VMEC_EXECUTABLE")
+    if not executable:
+        pytest.skip("Set PYQSC_VMEC_EXECUTABLE to compare the QH magnetic well.")
+    import vmex
+
+    values = []
+    step = 1.569e-4
+    for idx, shift in enumerate((0.0, step, -step)):
+        solution = solve_configuration("qh", nphi=31, etabar=1.569 + shift, p2=-6e5, sG=-1, spsi=-1)
+        name = f"qh{idx}"
+        path = tmp_path / f"input.{name}"
+        qsc.to_vmec(
+            solution,
+            path,
+            r=0.04,
+            ntheta=16,
+            mpol=4,
+            ntor=3,
+            ntor_max=3,
+            coefficient_tolerance=0.0,
+            parameters={"ns_array": (7,), "ftol_array": (1e-22,), "niter_array": (14000,)},
+        )
+        subprocess.run([executable, path.name], cwd=tmp_path, check=True, timeout=90)
+        with netcdf_file(tmp_path / f"wout_{name}.nc", mmap=False) as dataset:
+            assert int(dataset.variables["ier_flag"].data) == 0
+            vp = np.abs(dataset.variables["vp"].data[1:])
+        assert vp.shape == (6,)
+        well = 1 - (3 * vp[-1] - vp[-2]) / (3 * vp[0] - vp[1])
+        eq = vmex.optimize.solve_equilibrium(
+            vmex.VmecInput.from_file(path), hold_m1=False, raise_on_max_iterations=True
+        )
+        forward = float(vmex.optimize.magnetic_well(eq.state, eq.runtime))
+        np.testing.assert_allclose(forward, well, rtol=1e-7, atol=0)
+        values.append((forward, well))
+    derivative = (np.array(values[1]) - np.array(values[2])) / (2 * step)
+    assert abs(derivative[1]) > 1e-3
+    np.testing.assert_allclose(derivative[0], derivative[1], rtol=1e-4, atol=0)
