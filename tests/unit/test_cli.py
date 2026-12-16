@@ -21,6 +21,7 @@ def test_toml_matches_python(tmp_path, monkeypatch, capsys):
     )
     for order in ("r1", "r2", "r3"):
         text = sample.read_text().replace('"r2"', f'"{order}"')
+        text += "\ndiagnostics = false\n"
         path.write_text(text)
         cli.run()
         actual = json.loads(capsys.readouterr().out)
