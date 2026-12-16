@@ -228,3 +228,24 @@ def test_legacy_plot_and_vtk_outputs(monkeypatch, tmp_path):
     field.to_vtk(tmp_path / "boundary", ntheta=6, nphi=8, ntheta_fourier=6, field=UniformField())
     text = (tmp_path / "boundary.vts").read_bytes()
     assert b"B_NearAxis" in text and b"B_BiotSavart" in text
+
+
+@pytest.mark.parametrize("case", ["r1_qa", "qh"])
+@pytest.mark.parametrize("spsi,sG", [(1, 1), (-1, 1), (1, -1), (-1, -1)])
+def test_helical_field_components(case, spsi, sG):
+    field = near_axis(**CONFIGURATIONS[case], nphi=31, B0=1.3, I2=0.9, spsi=spsi, sG=sG)
+    shift = field.iota - field.iotaN
+    if case == "qh":
+        assert abs(shift) == pytest.approx(4)
+    for r in (0.0, 1e-6, 0.02):
+        point = jnp.array([r, 0.4, 0.2])
+        np.testing.assert_allclose(
+            field.AbsB(point), field.B_mag(r, point[1] + shift * point[2], point[2])
+        )
+        cov = field.B_covariant(point)
+        sup = field.B_contravariant(point)
+        np.testing.assert_allclose(cov @ sup, field.AbsB(point) ** 2, rtol=1e-13)
+        np.testing.assert_allclose(cov[2] - shift * cov[1], field.G0, rtol=1e-13)
+        np.testing.assert_allclose(sup[1] + shift * sup[2], field.iota * sup[2], atol=1e-13)
+        np.testing.assert_allclose(field.jacobian(point) * sup[2], spsi * r * field.B0)
+        assert jnp.isfinite(jax.grad(lambda x: field.B_contravariant(x)[2])(point)[0])
