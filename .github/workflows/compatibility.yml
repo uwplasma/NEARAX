@@ -44,6 +44,9 @@ jobs:
       - run: pytest -q tests/unit/test_api.py::test_classic_paper_with_upstream
 
   essos-field-jet:
+    strategy:
+      matrix:
+        branch: [plasma-coil, main]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -54,7 +57,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: uwplasma/ESSOS
-          ref: plasma-coil
+          ref: ${{ matrix.branch }}
           path: essos-integration
       - uses: actions/setup-python@v5
         with:
@@ -63,9 +66,20 @@ jobs:
       - run: python -m pip install -e '.[dev,plot]'
       - run: python -m pip install -e ./essos-integration
       - run: python -m pip install -e .
-      - run: >-
-          pytest
-          essos-integration/tests/test_nearaxis_finite_beta.py
+      - if: matrix.branch == 'plasma-coil'
+        run: pytest essos-integration/tests/test_nearaxis_finite_beta.py
+      - if: matrix.branch == 'main'
+        run: |
+          pytest essos-integration/tests/test_objective_functions.py -k near_axis
+          python - <<'PYTHON'
+          from essos.objective_functions import near_axis_field_quantities
+          from pyqsc_jax import near_axis
+          field = near_axis(rc=[1., .045], zs=[0., -.045], nfp=3, etabar=-.9, nphi=31)
+          points, B, grad_B = near_axis_field_quantities(field)
+          assert points.shape == (3, 31)
+          assert B.shape == (31, 3)
+          assert grad_B.shape == (31, 3, 3)
+          PYTHON
 
   vmex-implicit:
     runs-on: ubuntu-latest

@@ -73,4 +73,4 @@ pyQSC_JAX never imports ESSOS. ESSOS imports `near_axis`, `Qsc`, `solve`, `Axis`
 plasma functions and STF packers of `pyqsc_jax.plasma`, `to_vmec`, `vmec_boundary`,
 `uniform_cylindrical_surface`, `geometry.compute_axis_geometry` and `second_order.MU0`;
 these module paths are kept stable, and the adapter's attributes and methods are checked by
-`tests/compatibility`.
+`tests/unit/test_api.py` and `.github/workflows/compatibility.yml`.

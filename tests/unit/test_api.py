@@ -126,8 +126,17 @@ def test_essos_on_axis_contract():
     ).split()
     methods = (
         "AbsB B_covariant B_contravariant B_mag jacobian get_boundary Frenet_to_cylindrical "
-        "phi_of_theta_varphi to_vmec plot"
+        "phi_of_theta_varphi to_vmec plot Frenet_to_cylindrical_1_point"
     ).split()
+    assert field.B_axis.shape == (3, 31)
+    assert field.grad_B_axis.shape == (3, 3, 31)
+    for harmonic in ("X1c", "X1s", "Y1c", "Y1s"):
+        assert getattr(field, harmonic + "_untwisted").shape == (31,)
+    assert field.solution.inputs.nphi == 31
+    assert field.solution.geometry.position_cartesian.shape == (31, 3)
+    children, aux = field._tree_flatten()
+    with pytest.raises(ValueError, match="9 leaves"):
+        field._tree_unflatten(aux, children[:6])
     assert all(hasattr(field, name) for name in attributes)
     assert all(callable(getattr(field, name)) for name in methods)
 

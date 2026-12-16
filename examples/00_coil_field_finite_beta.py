@@ -7,6 +7,9 @@ import pyqsc_jax as qscX
 from pyqsc_jax.plotting import plot_axis, surface_coordinates
 
 # Rounded configuration 52521 from the plasma_stellarator regression case.
+nphi = 51
+ntheta = 51
+arrow_length = 0.2
 config = dict(
     rc1=-0.5415884,
     rc2=0.029195854,
@@ -19,9 +22,6 @@ config = dict(
     B2c=-0.050057083,
     p2=-28248.188,
 )
-nphi = 51
-ntheta = 51
-arrow_length = 0.2
 
 print("Solving configuration 52521...")
 solution = qscX.Qsc(

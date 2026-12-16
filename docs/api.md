@@ -98,7 +98,7 @@ functions need 64-bit JAX.
 
 ## ESSOS adapter and plotting
 
-These live in submodules and are not part of `__all__`.
+`near_axis` is in `__all__`. Import plotting functions from `pyqsc_jax.plotting`.
 
 ```{eval-rst}
 .. autoclass:: pyqsc_jax.near_axis.near_axis
