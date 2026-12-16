@@ -12,6 +12,7 @@ Each page runs one script from `examples/`. The figures are produced by
 | {doc}`04_target_iota` | Prescribed rotational transform |
 | {doc}`05_optimal_B2c` | Exact B2c elimination |
 | {doc}`06_optimize_axis_B20` | Nearly constant B20 |
+| {doc}`07_build_database` | Batched finite-pressure scan with sensitivities |
 | {doc}`08_boundary_and_coordinates` | Boundary through the ESSOS adapter |
 | {doc}`09_total_field_jet` | Total field jet |
 | {doc}`10_plasma_external_field_jet` | Plasma and external field jets |
@@ -30,6 +31,7 @@ Each page runs one script from `examples/`. The figures are produced by
 04_target_iota
 05_optimal_B2c
 06_optimize_axis_B20
+07_build_database
 08_boundary_and_coordinates
 09_total_field_jet
 10_plasma_external_field_jet
