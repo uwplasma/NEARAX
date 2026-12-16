@@ -218,6 +218,30 @@ def test_gradient_branch_jumps_at_zero_current_by_the_order_a2_term():
         )
 
 
+def test_plasma_gradient_sensitivities_at_fixed_current():
+    """Differentiate pressure and shape within each retained order, holding I2 fixed."""
+
+    def component(p2_mpa, etabar, current):
+        solution = solve_configuration(
+            "finite_pressure_current", I2=current, p2=1e6 * p2_mpa, etabar=etabar, nphi=15
+        )
+        return qsc.plasma_gradient_on_axis(
+            solution, formal_radius=0.05, angular_resolution=32
+        ).gradient[4, 1, 2]
+
+    currents = jnp.array([0.0, -0.9, 0.9])
+    derivatives = jax.grad(component, argnums=(0, 1))
+    dp, de = jax.jit(jax.vmap(derivatives, in_axes=(None, None, 0)))(-0.6, 0.95, currents)
+    for current, pressure, shape in zip(currents, dp, de, strict=True):
+        expected = (
+            central_difference(lambda p, i=current: component(p, 0.95, i), -0.6, 1e-5),
+            central_difference(lambda e, i=current: component(-0.6, e, i), 0.95, 1e-5),
+        )
+        np.testing.assert_allclose((pressure, shape), expected, rtol=1e-7, atol=1e-10)
+    assert abs(dp[0]) > 0.1
+    np.testing.assert_array_equal(dp[1:], 0.0)
+
+
 def test_elliptical_channel_gradient_rotates_covariantly_and_differentiates():
     """G_cart = F^T G_frenet F for a rotated frame; d G / d x matches a central difference."""
 
