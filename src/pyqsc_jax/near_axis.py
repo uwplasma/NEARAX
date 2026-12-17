@@ -174,6 +174,11 @@ class near_axis:  # noqa: N801
 
     @classmethod
     def _tree_unflatten(cls, auxiliary, children):
+        if len(children) != 9:
+            raise ValueError(
+                "near_axis expects 9 leaves. Rebuild legacy trees from named inputs "
+                "with explicit B2c, p2 and B2s."
+            )
         rc, zs, etabar, B0, sigma0, I2, B2c, p2, B2s = children
         return cls(
             rc=rc,

@@ -41,7 +41,8 @@ jobs:
       - run: >-
           JAX_ENABLE_X64=true
           ${{ runner.temp }}/wheel-env/bin/python -c
-          "import pyqsc_jax as q; s=q.solve_configuration('qa', nphi=31);
+          "import pyqsc_jax as q; s=q.Qsc(rc=[1.,0.155,0.0102], zs=[0.,0.154,0.0111],
+          nfp=2, etabar=0.64, B2c=-0.00322, order='r2', nphi=31);
           assert s.root_report.converged and s.linear_report.converged"
       - run: python -m venv "${{ runner.temp }}/sdist-env"
       - run: "${{ runner.temp }}/sdist-env/bin/python -m pip install dist/*.tar.gz"

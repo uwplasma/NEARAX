@@ -1,6 +1,6 @@
 # Installation
 
-pyQSC_JAX needs Python 3.12 or newer and JAX.
+pyQSC_JAX needs Python 3.11 or newer and JAX.
 
 ```bash
 python -m pip install pyqsc-jax            # core
