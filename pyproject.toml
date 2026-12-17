@@ -32,6 +32,9 @@ Documentation = "https://pyqsc-jax.readthedocs.io"
 Issues = "https://github.com/uwplasma/pyQSC_JAX/issues"
 Source = "https://github.com/uwplasma/pyQSC_JAX"
 
+[project.scripts]
+pyqsc-jax = "pyqsc_jax.cli:run"
+
 [project.optional-dependencies]
 plot = ["matplotlib"]
 vmex = ["vmex"]
