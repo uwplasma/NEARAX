@@ -280,6 +280,24 @@ def compute_axis_geometry(
     return _axis_geometry(axis, nphi, speed_tolerance, curvature_tolerance, radius_tolerance)
 
 
+def _qi_axis(*, rc, zs, nfp, even_mode, odd_mode):
+    """Set two radial cosine coefficients for zeros at phi=0 and pi/nfp.
+
+    At these stellarator-symmetry points the axis acceleration is purely
+    radial. Setting R - R'' to zero at both points decouples even and odd modes.
+    """
+    axis = Axis.stellarator_symmetric(rc=rc, zs=zs, nfp=nfp)
+    modes = jnp.arange(axis.nfourier)
+    weights = 1 + (nfp * modes) ** 2
+    radial = axis.rc
+    for parity, index in enumerate((even_mode, odd_mode)):
+        if type(index) is not int or not 0 < index < axis.nfourier or index % 2 != parity:
+            raise ValueError("Choose a positive even and odd mode within the axis spectrum.")
+        free = jnp.where((modes % 2 == parity) & (modes != index), radial, 0)
+        radial = radial.at[index].set(-jnp.sum(weights * free) / weights[index])
+    return Axis.stellarator_symmetric(rc=radial, zs=axis.zs, nfp=nfp)
+
+
 def _qi_map(phi, speed, period, field):
     """Solve for the periodic Boozer angle offset with its value pinned at phi=0."""
 

@@ -63,8 +63,20 @@ respect to $\varphi$ use the Fourier collocation matrix $D_\phi$ of Weideman and
 ### Signed frame for quasi-isodynamic axes
 
 The internal geometry calculation for quasi-isodynamic (QI) axes assumes simple
-curvature zeros at the start and midpoint of a field period. The caller supplies
-an axis satisfying these conditions. An odd grid shifted by one third of a cell
+curvature zeros at the start and midpoint of a field period. For a stellarator-symmetric axis,
+the acceleration at either point is radial and equals $R'' - R$, with derivatives
+taken in cylindrical angle. The internal axis constructor sets this to zero at
+both points by solving
+
+$$
+\sum_{m\ \mathrm{even}} [1+(m n_\mathrm{fp})^2]R_{cm} =
+\sum_{m\ \mathrm{odd}} [1+(m n_\mathrm{fp})^2]R_{cm} = 0.
+$$
+
+The caller selects one positive mode of each parity to determine from the
+other coefficients. The mean radius stays fixed. These two linear conditions
+do not exclude additional zeros or guarantee that the zeros are simple.
+An odd grid shifted by one third of a cell
 avoids both zeros. Curvature changes sign at the midpoint, reversing the normal
 and binormal together. The minimum-curvature diagnostic uses the magnitude.
 

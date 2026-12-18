@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from pyqsc_jax import Axis
-from pyqsc_jax.geometry import compute_axis_geometry, evaluate_axis
+from pyqsc_jax.geometry import _qi_axis, compute_axis_geometry, evaluate_axis
 
 
 def test_axis_coefficients_are_normalized_and_round_trip():
@@ -115,7 +115,7 @@ def test_signed_qi_frame_and_boozer_map():
     from pyqsc_jax.geometry import _axis_geometry
     from pyqsc_jax.spectral import fourier_interpolate
 
-    axis = Axis(rc=[1, 0, -0.2], zs=[0, 0, 0.35])
+    axis = _qi_axis(rc=[1, 0, 0], zs=[0, 0, 0.35], nfp=1, even_mode=2, odd_mode=1)
     geom = _axis_geometry(axis, 151, qi_field=lambda x: 1 + 0.1 * jnp.cos(x))
     phi = geom.samples.phi
     offset = geom.varphi - phi
@@ -174,3 +174,35 @@ def test_shifted_boozer_map_with_sine_field():
     exact = 2 * jnp.arctan2(jnp.sin(u), scale * jnp.cos(u) - a * jnp.sin(u)) / nfp
     np.testing.assert_allclose(angle, exact, atol=1e-13, rtol=0)
     np.testing.assert_allclose(slope, (1 + a * jnp.sin(nfp * exact)) / scale, atol=1e-13, rtol=0)
+
+
+def test_qi_axis_has_both_inflections_and_traced_free_modes():
+    def build(rc):
+        return _qi_axis(rc=rc, zs=[0, 0.01, 0.16], nfp=3, even_mode=4, odd_mode=1)
+
+    rc = jnp.array([1.7, 0.2, -0.03, 0.002, 0.1, -0.0003, 0.0001])
+    axis = build(rc)
+    samples = evaluate_axis(axis, jnp.array([0.0, jnp.pi / axis.nfp]))
+    np.testing.assert_allclose(samples.d2_R_d_phi2, samples.R, atol=1e-13, rtol=0)
+    np.testing.assert_allclose(samples.d_R_d_phi, 0, atol=1e-13)
+    np.testing.assert_allclose(samples.d2_Z_d_phi2, 0, atol=1e-13)
+    np.testing.assert_array_equal(build(axis.rc).rc, axis.rc)
+
+    def observable(x):
+        from pyqsc_jax.geometry import _axis_geometry
+
+        g = _axis_geometry(build(x), 61, qi_field=lambda a: 1 + 0.1 * jnp.cos(3 * a))
+        return g.varphi[13] + g.curvature[10] + g.normal_cylindrical[-7, 0]
+
+    gradient = jax.jit(jax.grad(observable))(rc)
+    np.testing.assert_array_equal(gradient[jnp.array([1, 4])], 0)
+    direction = jnp.array([0.5, 0.0, -0.1, 0.2, 0.0, 0.03, -0.02])
+    h = 1e-6
+    fd = (observable(rc + h * direction) - observable(rc - h * direction)) / (2 * h)
+    np.testing.assert_allclose(gradient @ direction, fd, rtol=1e-7)
+
+
+@pytest.mark.parametrize("even,odd", [(0, 1), (2, 2), (4, 1), (2, True)])
+def test_qi_axis_requires_represented_modes_of_correct_parity(even, odd):
+    with pytest.raises(ValueError, match="even and odd"):
+        _qi_axis(rc=[1, 0, 0], zs=[0], nfp=1, even_mode=even, odd_mode=odd)
