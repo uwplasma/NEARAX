@@ -7,7 +7,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from pyqsc_jax.spectral import differentiation_matrix, periodic_grid
+from pyqsc_jax.spectral import (
+    differentiation_matrix,
+    fourier_interpolate,
+    periodic_antiderivative,
+    periodic_grid,
+)
 
 ArrayLike = Any
 
@@ -272,11 +277,47 @@ def compute_axis_geometry(
 ) -> AxisGeometry:
     """Evaluate axis geometry and Frenet validity over one field period."""
 
+    return _axis_geometry(axis, nphi, speed_tolerance, curvature_tolerance, radius_tolerance)
+
+
+def _qi_map(phi, speed, period, field):
+    """Solve for the periodic Boozer angle offset with its value pinned at phi=0."""
+
+    def slope(angle):
+        b = field(angle)
+        return b * speed / jnp.mean(b * speed)
+
+    def step(_, angle):
+        offset = periodic_antiderivative(slope(angle) - 1, period=period)
+        return phi + offset - fourier_interpolate(offset, -phi[0], period=period)
+
+    # Fixed iteration count keeps the reverse pass traceable.
+    angle = jax.lax.fori_loop(0, 20, step, phi)
+    error = jnp.max(jnp.abs(step(0, angle) - angle))
+    valid = (error < 100 * jnp.finfo(angle.dtype).eps) & jnp.all(field(angle) > 0)
+    return jnp.where(valid, angle, jnp.nan), jnp.where(valid, slope(angle), jnp.nan)
+
+
+def _axis_geometry(
+    axis,
+    nphi,
+    speed_tolerance=1e-12,
+    curvature_tolerance=1e-10,
+    radius_tolerance=1e-10,
+    *,
+    qi_field=None,
+    phi_shift=1 / 3,
+):
+    """Signed QI frames assume simple curvature zeros at the period start and midpoint."""
     if not isinstance(nphi, int) or isinstance(nphi, bool) or nphi < 3:
         raise ValueError("nphi must be an integer >= 3.")
 
     period = 2 * jnp.pi / axis.nfp
     phi = periodic_grid(nphi, period=period)
+    if qi_field is not None:
+        if nphi % 2 == 0 or not 0 < phi_shift < 0.5:
+            raise ValueError("QI frames require odd nphi and 0 < phi_shift < 0.5 grid cells.")
+        phi = phi + phi_shift * period / nphi
     samples = evaluate_axis(axis, phi)
     cosine = jnp.cos(phi)
     sine = jnp.sin(phi)
@@ -303,6 +344,9 @@ def compute_axis_geometry(
     ] ** 2
     curvature = jnp.linalg.norm(d_tangent_d_l, axis=-1)
     pointwise_frenet_valid = (d_l_d_phi > speed_tolerance) & (curvature > curvature_tolerance)
+    minimum_curvature = jnp.min(curvature)
+    if qi_field is not None:
+        curvature = jnp.where(phi < period / 2, curvature, -curvature)
     normal = jnp.where(pointwise_frenet_valid[:, None], d_tangent_d_l / curvature[:, None], jnp.nan)
     binormal = jnp.cross(tangent, normal)
 
@@ -315,15 +359,19 @@ def compute_axis_geometry(
 
     d_phi = period / nphi
     axis_length = jnp.sum(d_l_d_phi) * d_phi * axis.nfp
-    B0_over_abs_G0 = nphi / jnp.sum(d_l_d_phi)
-    abs_G0_over_B0 = 1 / B0_over_abs_G0
-    d_varphi_d_phi = B0_over_abs_G0 * d_l_d_phi
+    if qi_field is None:
+        B0_over_abs_G0 = nphi / jnp.sum(d_l_d_phi)
+        abs_G0_over_B0 = 1 / B0_over_abs_G0
+        d_varphi_d_phi = B0_over_abs_G0 * d_l_d_phi
+        varphi = jnp.concatenate(
+            (jnp.zeros(1, dtype=d_l_d_phi.dtype), jnp.cumsum(d_l_d_phi[:-1] + d_l_d_phi[1:]))
+        )
+        varphi = varphi * (0.5 * d_phi * 2 * jnp.pi / axis_length)
+    else:
+        varphi, d_varphi_d_phi = _qi_map(phi, d_l_d_phi, period, qi_field)
+        abs_G0_over_B0 = d_l_d_phi / d_varphi_d_phi
     d_d_phi = differentiation_matrix(nphi, period=period)
     d_d_varphi = d_d_phi / d_varphi_d_phi[:, None]
-    varphi = jnp.concatenate(
-        (jnp.zeros(1, dtype=d_l_d_phi.dtype), jnp.cumsum(d_l_d_phi[:-1] + d_l_d_phi[1:]))
-    )
-    varphi = varphi * (0.5 * d_phi * 2 * jnp.pi / axis_length)
 
     tangent_cartesian = cylindrical_vector_to_cartesian(tangent, phi)
     normal_cartesian = cylindrical_vector_to_cartesian(normal, phi)
@@ -334,7 +382,6 @@ def compute_axis_geometry(
     orthogonality_error = jnp.max(jnp.abs(gram - identity))
     determinant = jnp.linalg.det(frame)
     minimum_speed = jnp.min(d_l_d_phi)
-    minimum_curvature = jnp.min(curvature)
     minimum_radius = jnp.min(samples.R)
     diagnostics = GeometryDiagnostics(
         minimum_speed=minimum_speed,
