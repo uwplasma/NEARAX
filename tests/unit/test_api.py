@@ -380,6 +380,37 @@ def test_paper_inputs_and_aliases(monkeypatch):
         lookup("unknown")
 
 
+def test_native_paper_reference_values():
+    # landreman/pyQSC cd75359, Qsc.from_paper(name, nphi=31), iota and B20_mean.
+    reference = {
+        "r1 section 5.1": (0.4183069094338662, None),
+        "r1 section 5.2": (1.9310972553574404, None),
+        "r1 section 5.3": (0.31118117968198566, None),
+        "r2 section 5.1": (-0.42047335182825857, 0.16212431504754432),
+        "r2 section 5.2": (-0.4237239956985318, 0.36549634109263185),
+        "r2 section 5.3": (0.9596981597369478, 1.8129933830726364),
+        "r2 section 5.4": (-1.1441369511851485, 1.312575397053029),
+        "r2 section 5.5": (-0.828885267103851, 26.8775182046793),
+        "precise QA": (0.4226317521359173, -0.2220038867659368),
+        "precise QA+well": (0.41428401291455363, 0.3295311574048717),
+        "precise QH": (-1.2448763207040048, 1.1536862254500677),
+        "precise QH+well": (-1.2160591311773006, 1.0900027075697363),
+        "2022 QA": (0.41900572366858235, 0.34318429293594865),
+        "2022 QH nfp2": (-0.9542365805527082, -0.009726212743776464),
+        "2022 QH nfp3 vacuum": (-1.2540217740940043, 0.23160225752592958),
+        "2022 QH nfp3 beta": (-1.0876786712563637, 3.937864738506078),
+        "2022 QH nfp4 long axis": (-1.7753822382567706, 0.5772378867677469),
+        "2022 QH nfp4 well": (-1.1376692609339418, 1.1347436632116865),
+        "2022 QH nfp4 Mercier": (-1.6010898144834518, 11.176339146918725),
+        "2022 QH nfp7": (-3.647467707380138, 1.5760140248760552),
+    }
+    for name, (iota, mean) in reference.items():
+        actual = qsc.Qsc.from_paper(name, nphi=31)
+        np.testing.assert_allclose(actual.iota, iota, atol=1e-10, rtol=0, err_msg=name)
+        if mean is not None:
+            np.testing.assert_allclose(actual.B20_mean, mean, atol=1e-9, rtol=1e-9, err_msg=name)
+
+
 def test_classic_paper_with_upstream():
     from pyqsc_jax.first_order import _paper_inputs
 
