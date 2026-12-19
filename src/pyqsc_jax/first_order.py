@@ -1,7 +1,7 @@
 """First-order quasisymmetric near-axis construction."""
 
 from dataclasses import replace
-from functools import partial
+from functools import cache, partial
 from typing import Any
 
 import jax
@@ -331,8 +331,8 @@ def Qsc(
 ) -> NearAxisSolution:
     """Solve in classic pyQSC argument order and return an immutable solution.
 
-    With the optional ``qsc`` package installed, ``Qsc.from_paper(name, **overrides)``
-    uses its published input sets with the JAX solver. Keep the name static.
+    ``Qsc.from_paper(name, **overrides)`` uses bundled pyQSC inputs.
+    Keep the name static when tracing.
     """
     return solve(
         axis=Axis(rc=rc, rs=rs, zc=zc, zs=zs, nfp=nfp),
@@ -352,15 +352,27 @@ def Qsc(
     )
 
 
+@cache
+def _paper_inputs() -> dict[str, dict[str, Any]]:
+    import tomllib
+    from importlib.resources import files
+
+    return tomllib.loads(files("pyqsc_jax").joinpath("presets.toml").read_text(encoding="utf-8"))
+
+
 def _from_paper(name: str | int, **overrides: Any) -> NearAxisSolution:
-    """Supply the JAX constructor to pyQSC's classmethod so overrides stay traced."""
+    """Solve a named configuration with differentiable parameter overrides."""
+    aliases: dict[str | int, str] = {
+        "LandremanPaul2022QA": "precise QA",
+        "LandremanPaul2022QH": "precise QH",
+    }
+    for i in range(1, 6):
+        aliases[i] = aliases[f"5.{i}"] = f"r2 section 5.{i}"
     try:
-        from qsc import Qsc as ClassicQsc
-    except ModuleNotFoundError as exc:
-        if exc.name != "qsc":
-            raise
-        raise ImportError("Install qsc to use Qsc.from_paper.") from exc
-    return ClassicQsc.from_paper.__func__(Qsc, name, **overrides)
+        defaults = _paper_inputs()[aliases.get(name, name)]
+    except KeyError as exc:
+        raise ValueError(f"Unrecognized configuration name {name!r}") from exc
+    return Qsc(**(defaults | overrides))
 
 
 Qsc.from_paper = _from_paper

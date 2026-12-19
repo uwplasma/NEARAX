@@ -352,15 +352,8 @@ def test_classic_positional_solution_and_aliases():
 
 def test_classic_paper_override_stays_traced(monkeypatch):
     import sys
-    from types import SimpleNamespace
 
-    class Presets:
-        @classmethod
-        def from_paper(cls, name, **kwargs):
-            assert name == "r1 section 5.1"
-            return cls(**{**R1_QA, **kwargs})
-
-    monkeypatch.setitem(sys.modules, "qsc", SimpleNamespace(Qsc=Presets))
+    monkeypatch.setitem(sys.modules, "qsc", None)
 
     def transform(eta):
         return qsc.Qsc.from_paper("r1 section 5.1", etabar=eta, nphi=15).iota
@@ -369,31 +362,31 @@ def test_classic_paper_override_stays_traced(monkeypatch):
     for h in (1e-4, 1e-5):
         fd = (transform(-0.9 + h) - transform(-0.9 - h)) / (2 * h)
         np.testing.assert_allclose(derivative, fd, rtol=1e-6)
-    monkeypatch.setitem(sys.modules, "qsc", None)
-    with pytest.raises(ImportError, match="qsc"):
-        transform(-0.9)
+
+
+def test_paper_inputs_and_aliases(monkeypatch):
+    from pyqsc_jax import first_order
+
+    monkeypatch.setattr(first_order, "Qsc", lambda **kwargs: kwargs)
+    lookup = qsc.Qsc.from_paper
+    assert len(first_order._paper_inputs()) == 20
+    for i in range(1, 6):
+        assert lookup(i) == lookup(f"5.{i}") == lookup(f"r2 section 5.{i}")
+    for kind in ("QA", "QH"):
+        assert lookup("LandremanPaul2022" + kind) == lookup("precise " + kind)
+    assert lookup(1, etabar=0.77)["etabar"] == 0.77
+    assert lookup(1)["etabar"] == 0.64
+    with pytest.raises(ValueError, match="Unrecognized configuration"):
+        lookup("unknown")
 
 
 def test_classic_paper_with_upstream():
+    from pyqsc_jax.first_order import _paper_inputs
+
     classic = pytest.importorskip("qsc")
+    for name, values in _paper_inputs().items():
+        assert values == classic.Qsc.from_paper.__func__(lambda **kw: kw, name)
     for name in ("r1 section 5.1", "precise QA", "precise QH"):
         expected = classic.Qsc.from_paper(name, nphi=31)
         actual = qsc.Qsc.from_paper(name, nphi=31)
         np.testing.assert_allclose(actual.iota, expected.iota, atol=1e-10, rtol=0)
-
-
-def test_paper_presets_preserve_missing_dependency_error(monkeypatch):
-    """An installed qsc with a missing dependency needs a different remedy."""
-    import builtins
-
-    original = builtins.__import__
-
-    def broken_provider(name, *args, **kwargs):
-        if name == "qsc":
-            raise ModuleNotFoundError("missing dependency", name="scipy")
-        return original(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", broken_provider)
-    with pytest.raises(ModuleNotFoundError) as exc:
-        qsc.Qsc.from_paper("precise QA")
-    assert exc.value.name == "scipy"
