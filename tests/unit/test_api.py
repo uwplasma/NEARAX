@@ -352,15 +352,8 @@ def test_classic_positional_solution_and_aliases():
 
 def test_classic_paper_override_stays_traced(monkeypatch):
     import sys
-    from types import SimpleNamespace
 
-    class Presets:
-        @classmethod
-        def from_paper(cls, name, **kwargs):
-            assert name == "r1 section 5.1"
-            return cls(**{**R1_QA, **kwargs})
-
-    monkeypatch.setitem(sys.modules, "qsc", SimpleNamespace(Qsc=Presets))
+    monkeypatch.setitem(sys.modules, "qsc", None)
 
     def transform(eta):
         return qsc.Qsc.from_paper("r1 section 5.1", etabar=eta, nphi=15).iota
@@ -369,31 +362,62 @@ def test_classic_paper_override_stays_traced(monkeypatch):
     for h in (1e-4, 1e-5):
         fd = (transform(-0.9 + h) - transform(-0.9 - h)) / (2 * h)
         np.testing.assert_allclose(derivative, fd, rtol=1e-6)
-    monkeypatch.setitem(sys.modules, "qsc", None)
-    with pytest.raises(ImportError, match="qsc"):
-        transform(-0.9)
+
+
+def test_paper_inputs_and_aliases(monkeypatch):
+    from pyqsc_jax import first_order
+
+    monkeypatch.setattr(first_order, "Qsc", lambda **kwargs: kwargs)
+    lookup = qsc.Qsc.from_paper
+    assert len(first_order._paper_inputs()) == 20
+    for i in range(1, 6):
+        assert lookup(i) == lookup(f"5.{i}") == lookup(f"r2 section 5.{i}")
+    for kind in ("QA", "QH"):
+        assert lookup("LandremanPaul2022" + kind) == lookup("precise " + kind)
+    assert lookup(1, etabar=0.77)["etabar"] == 0.77
+    assert lookup(1)["etabar"] == 0.64
+    with pytest.raises(ValueError, match="Unrecognized configuration"):
+        lookup("unknown")
+
+
+def test_native_paper_reference_values():
+    # landreman/pyQSC cd75359, Qsc.from_paper(name, nphi=31), iota and B20_mean.
+    reference = {
+        "r1 section 5.1": (0.4183069094338662, None),
+        "r1 section 5.2": (1.9310972553574404, None),
+        "r1 section 5.3": (0.31118117968198566, None),
+        "r2 section 5.1": (-0.42047335182825857, 0.16212431504754432),
+        "r2 section 5.2": (-0.4237239956985318, 0.36549634109263185),
+        "r2 section 5.3": (0.9596981597369478, 1.8129933830726364),
+        "r2 section 5.4": (-1.1441369511851485, 1.312575397053029),
+        "r2 section 5.5": (-0.828885267103851, 26.8775182046793),
+        "precise QA": (0.4226317521359173, -0.2220038867659368),
+        "precise QA+well": (0.41428401291455363, 0.3295311574048717),
+        "precise QH": (-1.2448763207040048, 1.1536862254500677),
+        "precise QH+well": (-1.2160591311773006, 1.0900027075697363),
+        "2022 QA": (0.41900572366858235, 0.34318429293594865),
+        "2022 QH nfp2": (-0.9542365805527082, -0.009726212743776464),
+        "2022 QH nfp3 vacuum": (-1.2540217740940043, 0.23160225752592958),
+        "2022 QH nfp3 beta": (-1.0876786712563637, 3.937864738506078),
+        "2022 QH nfp4 long axis": (-1.7753822382567706, 0.5772378867677469),
+        "2022 QH nfp4 well": (-1.1376692609339418, 1.1347436632116865),
+        "2022 QH nfp4 Mercier": (-1.6010898144834518, 11.176339146918725),
+        "2022 QH nfp7": (-3.647467707380138, 1.5760140248760552),
+    }
+    for name, (iota, mean) in reference.items():
+        actual = qsc.Qsc.from_paper(name, nphi=31)
+        np.testing.assert_allclose(actual.iota, iota, atol=1e-10, rtol=0, err_msg=name)
+        if mean is not None:
+            np.testing.assert_allclose(actual.B20_mean, mean, atol=1e-9, rtol=1e-9, err_msg=name)
 
 
 def test_classic_paper_with_upstream():
+    from pyqsc_jax.first_order import _paper_inputs
+
     classic = pytest.importorskip("qsc")
+    for name, values in _paper_inputs().items():
+        assert values == classic.Qsc.from_paper.__func__(lambda **kw: kw, name)
     for name in ("r1 section 5.1", "precise QA", "precise QH"):
         expected = classic.Qsc.from_paper(name, nphi=31)
         actual = qsc.Qsc.from_paper(name, nphi=31)
         np.testing.assert_allclose(actual.iota, expected.iota, atol=1e-10, rtol=0)
-
-
-def test_paper_presets_preserve_missing_dependency_error(monkeypatch):
-    """An installed qsc with a missing dependency needs a different remedy."""
-    import builtins
-
-    original = builtins.__import__
-
-    def broken_provider(name, *args, **kwargs):
-        if name == "qsc":
-            raise ModuleNotFoundError("missing dependency", name="scipy")
-        return original(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", broken_provider)
-    with pytest.raises(ModuleNotFoundError) as exc:
-        qsc.Qsc.from_paper("precise QA")
-    assert exc.value.name == "scipy"
