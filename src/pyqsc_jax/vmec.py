@@ -183,6 +183,8 @@ def uniform_cylindrical_surface(
 ) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
     """Map a near-axis boundary to a uniform cylindrical-toroidal grid."""
 
+    if solution.qi is not None:
+        raise ValueError("VMEC boundaries need an axis grid starting at phi = 0, not a QI grid.")
     radius = jnp.asarray(radius)
     theta = jnp.linspace(0, 2 * jnp.pi, ntheta, endpoint=False)[:, None]
     target_phi = jnp.broadcast_to(solution.phi[None, :], (ntheta, solution.inputs.nphi))

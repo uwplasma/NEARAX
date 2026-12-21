@@ -1,4 +1,4 @@
-"""Differentiable near-axis quasisymmetric stellarator construction in JAX.
+"""Differentiable near-axis quasisymmetric and quasi-isodynamic stellarators in JAX.
 
 All computations require 64-bit floats: enable them before importing JAX
 arrays, e.g. ``jax.config.update("jax_enable_x64", True)`` or
@@ -15,7 +15,7 @@ from pyqsc_jax.diagnostics import (
     singularity_diagnostics,
     total_field_jet,
 )
-from pyqsc_jax.first_order import Qsc, solve
+from pyqsc_jax.first_order import Qic, Qsc, solve
 from pyqsc_jax.geometry import Axis
 from pyqsc_jax.models import (
     FieldJet,
@@ -23,6 +23,8 @@ from pyqsc_jax.models import (
     MercierDiagnostics,
     NearAxisInputs,
     NearAxisSolution,
+    QiFirstOrder,
+    QiInputs,
     RootSolveReport,
     SecondOrderData,
     SingularityDiagnostics,
@@ -71,6 +73,9 @@ __all__ = [
     "PlasmaFieldData",
     "PlasmaGradientData",
     "PlasmaHessianData",
+    "Qic",
+    "QiFirstOrder",
+    "QiInputs",
     "Qsc",
     "RootSolveOptions",
     "RootSolveReport",

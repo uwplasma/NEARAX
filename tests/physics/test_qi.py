@@ -1,0 +1,185 @@
+"""First-order quasi-isodynamic solve: published case, invariants, derivatives, failures.
+
+- Plunk, Landreman & Helander, J. Plasma Phys. 85, 905850602 (2019), section 8.2 (buffered).
+- Jorge et al., J. Plasma Phys. 88, 175880504 (2022): one-period axis shape, non-zone phase.
+"""
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+import pyqsc_jax as qsc
+from pyqsc_jax.plotting import surface_field_strength
+
+BUFFER = dict(
+    rc=[1.0, 0.0, -0.2],
+    zs=[0.0, 0.0, 0.35],
+    B0_vals=[1.0, 0.1],
+    d_svals=[0.0, 1.08, 0.26, 0.46],
+    omn_method="buffer",
+)
+NON_ZONE = dict(
+    rc=[1.0, 0.0, -0.4056622889934463, 0.0, 0.07747378220100756, 0.0, -0.007803860877024245],
+    zs=[0.0, 0.0, -0.24769666390049602, 0.0, 0.06767352436978152, 0.0, -0.006980621303449165]
+    + [0.0, -0.0006816270917189934, 0.0, -1.4512784317099981e-05, 0.0, -2.839050532138523e-06],
+    B0_vals=[1.0, 0.16915531046156507],
+    d_over_curvature=0.5183783762725197,
+    d_svals=[0.0, 0.003563114185517955],
+    k_buffer=3,
+)
+CASES = pytest.mark.parametrize("case", [BUFFER, NON_ZONE], ids=["buffer", "non-zone"])
+
+
+def test_plunk_landreman_helander_2019_transform():
+    """PLH 2019 sec. 8.2: iota = 0.716646377954308 on the 151-point shifted grid."""
+
+    solution = qsc.Qic(**BUFFER)
+    np.testing.assert_allclose(solution.iota, 0.716646377954308, rtol=1e-12)
+    assert solution.helicity == -1
+
+
+@CASES
+def test_flux_area_and_transform_for_all_signs(case):
+    """X1c Y1s - X1s Y1c = sG spsi Bbar/B0, and iota is odd in each of the two signs."""
+
+    case = case | {"nphi": 101}
+    reference = qsc.Qic(**case)
+    for sG, spsi in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+        s = qsc.Qic(**case, sG=sG, spsi=spsi)
+        area = sG * spsi * case["B0_vals"][0] / s.B0
+        np.testing.assert_allclose(s.X1c * s.Y1s - s.X1s * s.Y1c, area, rtol=1e-12)
+        untwisted = s.X1c_untwisted * s.Y1s_untwisted - s.X1s_untwisted * s.Y1c_untwisted
+        np.testing.assert_allclose(untwisted, area, rtol=1e-12)
+        np.testing.assert_allclose(s.iota, sG * spsi * reference.iota, rtol=1e-11)
+        np.testing.assert_allclose(s.elongation, reference.elongation, rtol=1e-10)
+        np.testing.assert_allclose(jnp.linalg.norm(s.B_axis, axis=-1), s.B0, rtol=1e-13)
+
+
+@CASES
+def test_current_and_flux_reversal(case):
+    """Reversing theta negates I2, spsi and iota; the current alone changes |iota|."""
+
+    case = case | {"nphi": 101}
+    forward = qsc.Qic(**case, I2=0.05)
+    backward = qsc.Qic(**case, I2=-0.05, spsi=-1)
+    np.testing.assert_allclose(backward.iota, -forward.iota, rtol=1e-11)
+    np.testing.assert_allclose(backward.elongation, forward.elongation, rtol=1e-10)
+    assert abs(qsc.Qic(**case, I2=-0.05).iota - forward.iota) > 1e-3
+
+
+@CASES
+def test_published_sigma_equation_and_initial_value(case):
+    """Sigma equation of PLH 2019 (sec. 7) with alpha' taken from the returned field-line label."""
+
+    s = qsc.Qic(**case, I2=0.02, sigma0=0.1, nphi=201)
+    b, slope = s.B0 / case["B0_vals"][0], s.iotaN - s.d_d_varphi @ s.alpha
+    drive = 2 * b * s.d_bar**2 * (0.02 / case["B0_vals"][0] - s.torsion) * s.G0 / s.B0
+    residual = s.d_d_varphi @ s.sigma + slope * (1 + s.sigma**2 + (b * s.d_bar**2) ** 2) - drive
+    # The non-zone label has a jump in its second derivative at the field maximum.
+    assert jnp.max(jnp.abs(residual[5:-5])) < (1e-11 if case is BUFFER else 2e-2)
+    mode = jnp.fft.fftfreq(201, 1 / 201)
+    origin = jnp.exp(-1j * mode * s.phi[0]) @ jnp.fft.fft(s.sigma) / 201
+    np.testing.assert_allclose(origin, 0.1, atol=1e-12)
+
+
+def test_field_is_omnigenous_outside_the_buffers():
+    """|B| - B0 on a field line is odd about the minimum there, so well widths are equal."""
+
+    s = qsc.Qic(**BUFFER, delta=0.5)
+    y = s.varphi - jnp.pi
+    label = s.alpha - s.iotaN * y
+    inside = jnp.abs(y) < jnp.pi - 0.5
+    np.testing.assert_allclose(label[inside], jnp.pi * (0.5 - s.helicity), atol=1e-12)
+    assert jnp.max(jnp.abs(label - label[75])) > 0.1
+    theta = jnp.linspace(0, 2 * jnp.pi, 12, endpoint=False)[:, None]
+    alpha = s.alpha + (s.iota - s.iotaN) * s.varphi
+    np.testing.assert_allclose(
+        surface_field_strength(s, radius=0.05, ntheta=12)[:, :-1],
+        s.B0 * (1 + 0.05 * s.d * jnp.cos(theta - alpha)),
+        rtol=1e-13,
+    )
+
+
+def test_buffered_solution_and_vacuum_gradient_converge():
+    """iota converges faster than second order; grad B becomes trace-free and symmetric."""
+
+    solutions = [qsc.Qic(**BUFFER, nphi=n) for n in (51, 101, 201, 401)]
+    iota = np.array([s.iota for s in solutions])
+    errors = np.abs(iota[:3] - iota[3])
+    assert np.all(errors[1:] < errors[:-1] / 4) and errors[2] < 1e-7
+    gradients = [s.grad_B_axis for s in solutions[1:]]
+    trace = [jnp.max(jnp.abs(jnp.trace(g, axis1=1, axis2=2))) for g in gradients]
+    curl = [jnp.max(jnp.abs(g - jnp.swapaxes(g, 1, 2))) for g in gradients]
+    assert max(trace) < 1e-7
+    assert curl[1] < curl[0] / 3 and curl[2] < curl[1] / 3 and curl[2] < 5e-5
+
+
+def _iota(x, case):
+    names = dict(rc=x[:7], zs=x[7:20], B0_vals=x[20:22], d_svals=x[22:26])
+    scalars = dict(d_over_curvature=x[26], delta=x[27], sigma0=x[28], I2=x[29])
+    fixed = {name: case[name] for name in ("omn_method", "k_buffer") if name in case}
+    return qsc.Qic(**names, **scalars, **fixed, nphi=61).iota
+
+
+@CASES
+def test_transform_derivatives_match_finite_differences(case):
+    """JVP == VJP == central difference for all traced inputs."""
+
+    pad = lambda name, n: np.pad(np.asarray(case[name], float), (0, n - len(case[name])))  # noqa: E731
+    x = np.concatenate(
+        [pad("rc", 7), pad("zs", 13), case["B0_vals"], pad("d_svals", 4)]
+        + [[case.get("d_over_curvature", 0.0), 0.6, 0.05, 0.02]]
+    )
+    function = jax.jit(lambda x: _iota(x, case))
+    gradient = jax.jit(jax.grad(function))(x)
+    step = 1e-6
+    mode = np.r_[np.arange(7), np.arange(13), np.zeros(10)]
+    for part in (slice(0, 20), slice(20, 26), slice(26, 30)):
+        v = np.zeros(30)
+        v[part] = (np.cos(np.arange(30)) / (1 + mode**3))[part]
+        difference = (function(x + step * v) - function(x - step * v)) / (2 * step)
+        np.testing.assert_allclose(jax.jvp(function, (x,), (v,))[1], gradient @ v, rtol=1e-9)
+        np.testing.assert_allclose(gradient @ v, difference, rtol=1e-6, atol=1e-8)
+
+
+@pytest.mark.parametrize(
+    "overrides,message",
+    [
+        ({"root_options": qsc.RootSolveOptions(max_steps=1)}, "sigma equation"),
+        ({"d_svals": [0.0, 0.1, 0.9]}, "d/curvature"),
+        ({"d_svals": [0.0]}, "d/curvature"),
+        ({"B0_vals": [1.0, 1.1]}, "B0 must be positive"),
+        ({"delta": 4.0}, "delta"),
+        ({"zs": [0.0]}, "curvature needs simple zeros"),
+    ],
+)
+def test_failures_raise_eagerly_and_are_nan_under_transformations(overrides, message):
+    """No failed solve returns a finite iota or a finite derivative of it."""
+
+    case = BUFFER | {"nphi": 61} | overrides
+    with pytest.raises(ValueError, match=message):
+        qsc.Qic(**case)
+    zs, field = jnp.array(case["zs"]), jnp.array(case["B0_vals"])
+    function = lambda z, b: qsc.Qic(**(case | {"zs": z, "B0_vals": b})).iota  # noqa: E731
+    value, gradient = jax.jit(jax.value_and_grad(function, argnums=(0, 1)))(zs, field)
+    assert jnp.isnan(value) and all(jnp.isnan(g).any() for g in gradient)
+    value, tangent = jax.jvp(function, (zs, field), (jnp.ones_like(zs), jnp.ones_like(field)))
+    assert jnp.isnan(value) and jnp.isnan(tangent)
+
+
+def test_inputs_and_unsupported_outputs_are_rejected():
+    for overrides, message in (
+        ({"sG": 0}, "sG"),
+        ({"omn_method": "none"}, "omn_method"),
+        ({"k_buffer": 0}, "k_buffer"),
+        ({"nphi": 60}, "odd nphi"),
+        ({"inflection_modes": (1, 2)}, "even and odd"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            qsc.Qic(**(BUFFER | overrides))
+    solution = qsc.Qic(**BUFFER, nphi=61)
+    assert solution.order == "r1" and not solution.lasym
+    with pytest.raises(ValueError, match="VMEC"):
+        qsc.vmec_boundary(solution, 0.05)
+    assert not hasattr(solution, "etabar")

@@ -399,6 +399,10 @@ def _axis_geometry(
     identity = jnp.eye(3, dtype=frame.dtype)
     orthogonality_error = jnp.max(jnp.abs(gram - identity))
     determinant = jnp.linalg.det(frame)
+    if qi_field is not None:
+        # The signed normal is continuous only if the prescribed sign changes are the true ones.
+        aligned = jnp.sum(normal * jnp.roll(normal, -1, axis=0), axis=-1) > 0
+        pointwise_frenet_valid = pointwise_frenet_valid & aligned
     minimum_speed = jnp.min(d_l_d_phi)
     minimum_radius = jnp.min(samples.R)
     diagnostics = GeometryDiagnostics(

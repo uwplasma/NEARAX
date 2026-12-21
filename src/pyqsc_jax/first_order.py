@@ -1,4 +1,4 @@
-"""First-order quasisymmetric near-axis construction."""
+"""First-order quasisymmetric and quasi-isodynamic near-axis construction."""
 
 from dataclasses import replace
 from functools import cache, partial
@@ -7,18 +7,86 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 
-from pyqsc_jax.geometry import Axis, AxisGeometry, compute_axis_geometry
-from pyqsc_jax.models import NearAxisInputs, NearAxisSolution, RootSolveReport
+from pyqsc_jax.geometry import Axis, AxisGeometry, _axis_geometry, _qi_axis, compute_axis_geometry
+from pyqsc_jax.models import (
+    NearAxisInputs,
+    NearAxisSolution,
+    QiFirstOrder,
+    QiInputs,
+    RootSolveReport,
+)
 from pyqsc_jax.solvers import DEFAULT_ROOT_OPTIONS, RootSolveOptions, implicit_dense_root
 from pyqsc_jax.spectral import _untwist
 
 ArrayLike = Any
 
 
-def sigma_from_state(state: ArrayLike, sigma0: ArrayLike) -> jax.Array:
-    """Replace the state-vector iota slot by the prescribed ``sigma(0)``."""
+def sigma_from_state(
+    state: ArrayLike, sigma0: ArrayLike, weights: jax.Array | None = None
+) -> jax.Array:
+    """Replace the state-vector iota slot by the value that gives ``sigma(0) = sigma0``.
 
-    return jnp.asarray(state).at[0].set(jnp.asarray(sigma0))
+    ``weights`` interpolate samples to ``phi = 0``; ``None`` means the first node is there.
+    """
+
+    state = jnp.asarray(state)
+    if weights is not None:
+        sigma0 = (sigma0 - weights[1:] @ state[1:]) / weights[0]
+    return state.at[0].set(jnp.asarray(sigma0))
+
+
+def _origin_weights(inputs: NearAxisInputs | QiInputs, geometry: AxisGeometry) -> jax.Array | None:
+    """Trigonometric interpolation weights to ``phi = 0`` on the shifted odd QI grid."""
+
+    if not isinstance(inputs, QiInputs):
+        return None
+    angle = inputs.axis.nfp * geometry.samples.phi / 2
+    return jnp.sin(inputs.nphi * angle) / (inputs.nphi * jnp.sin(angle))
+
+
+def _qi_phase(inputs: QiInputs, geometry: AxisGeometry) -> tuple[jax.Array, jax.Array]:
+    """Return ``a`` and ``1 - da/dvarphi`` of ``alpha = iotaN a + pi (1/2 - helicity)``.
+
+    ``a`` is periodic and odd about the field minimum. An omnigenous field has
+    ``da/dvarphi = 1``; the unavoidable period jump is spread near the maximum.
+    """
+
+    half_period = jnp.pi / inputs.axis.nfp
+    y = geometry.varphi - half_period
+    if inputs.omn_method == "non-zone":
+        power = 2 * inputs.k_buffer
+        x = y / half_period
+        return y - half_period * x ** (power + 1), (power + 1) * x**power
+    # Quartic buffers of width delta, joined with two continuous derivatives.
+    u = jnp.clip((half_period - jnp.abs(y)) / inputs.delta, 0, 1)
+    angle = y - jnp.sign(y) * half_period * (1 - 2 * u + 2 * u**3 - u**4)
+    return angle, 1 - geometry.d_d_varphi @ angle
+
+
+def _qi_field(inputs: QiInputs, geometry: AxisGeometry, iotaN: ArrayLike = 0.0) -> QiFirstOrder:
+    nfp, helicity = inputs.axis.nfp, geometry.frame_helicity * inputs.spsi * inputs.sG
+    modes = nfp * jnp.arange(inputs.d_svals.size)
+    d = inputs.d_over_curvature * geometry.curvature
+    d = d + jnp.sin(geometry.varphi[:, None] * modes) @ inputs.d_svals
+    phase, window = _qi_phase(inputs, geometry)
+    return QiFirstOrder(
+        B0=inputs.field_strength(geometry.varphi),
+        d=d,
+        d_bar=d / geometry.curvature,
+        alpha=iotaN * phase + jnp.pi * (0.5 - helicity),
+        window=window,
+    )
+
+
+def _shape_and_window(
+    inputs: NearAxisInputs | QiInputs, geometry: AxisGeometry
+) -> tuple[jax.Array, ArrayLike]:
+    """Squared amplitude ``(B0 / Bbar) (d / curvature)**2`` and the factor multiplying ``iotaN``."""
+
+    if isinstance(inputs, QiInputs):
+        qi = _qi_field(inputs, geometry)
+        return qi.B0 / inputs.B0 * qi.d_bar**2, qi.window
+    return inputs.etabar**2 / geometry.curvature**2, 1
 
 
 def sigma_residual(
@@ -27,7 +95,7 @@ def sigma_residual(
     """Periodic first-order sigma-equation residual."""
 
     state = jnp.asarray(state)
-    sigma = sigma_from_state(state, inputs.sigma0)
+    sigma = sigma_from_state(state, inputs.sigma0, _origin_weights(inputs, geometry))
     iota = state[0]
     return sigma_equation(sigma, iota, inputs=inputs, geometry=geometry)
 
@@ -41,11 +109,11 @@ def sigma_equation(
     iota = jnp.asarray(iota)
     helicity = geometry.frame_helicity * inputs.spsi * inputs.sG
     iotaN = iota + helicity * inputs.axis.nfp
-    eta_over_curvature_squared = inputs.etabar**2 / geometry.curvature**2
+    eta_over_curvature_squared, window = _shape_and_window(inputs, geometry)
     G0_over_B0 = inputs.sG * geometry.abs_G0_over_B0
     return (
         geometry.d_d_varphi @ sigma
-        + iotaN * (eta_over_curvature_squared**2 + 1 + sigma**2)
+        + iotaN * window * (eta_over_curvature_squared**2 + 1 + sigma**2)
         - 2
         * eta_over_curvature_squared
         * (-inputs.spsi * geometry.torsion + inputs.I2 / inputs.B0)
@@ -67,7 +135,8 @@ def solve_sigma(
         state, inputs=inputs, geometry=geometry
     )
     state, report = implicit_dense_root(residual_function, initial_state, options=root_options)
-    return sigma_from_state(state, inputs.sigma0), state[0], report
+    sigma = sigma_from_state(state, inputs.sigma0, _origin_weights(inputs, geometry))
+    return sigma, state[0], report
 
 
 def _assemble_gradient(
@@ -107,12 +176,42 @@ def first_order_solution(
 
     helicity = geometry.frame_helicity * inputs.spsi * inputs.sG
     iotaN = iota + helicity * inputs.axis.nfp
-    G0 = inputs.sG * geometry.abs_G0_over_B0 * inputs.B0
-    X1s = jnp.zeros_like(geometry.curvature)
-    X1c = inputs.etabar / geometry.curvature
-    Y1s = inputs.sG * inputs.spsi * geometry.curvature / inputs.etabar
-    Y1c = inputs.sG * inputs.spsi * geometry.curvature * sigma / inputs.etabar
+    signs = inputs.sG * inputs.spsi
+    if isinstance(inputs, QiInputs):
+        qi = _qi_field(inputs, geometry, iotaN)
+        B0, window, area = qi.B0, qi.window, inputs.B0 / qi.B0
+        G0 = inputs.sG * jnp.mean(geometry.abs_G0_over_B0 * B0)
+        X1c, Y1s = qi.d_bar, signs * area / qi.d_bar
+        Y1c = Y1s * sigma
+        tt = inputs.sG * (geometry.d_d_varphi @ B0) / geometry.abs_G0_over_B0
+    else:
+        qi, B0, window, area = None, inputs.B0, 1, 1
+        G0 = inputs.sG * geometry.abs_G0_over_B0 * inputs.B0
+        X1c = inputs.etabar / geometry.curvature
+        Y1s = signs * geometry.curvature / inputs.etabar
+        Y1c = signs * geometry.curvature * sigma / inputs.etabar
+        tt = jnp.zeros_like(X1c)
 
+    # The gradient does not depend on the origin of theta, so it is formed with X1s = 0.
+    d_X1c_d_varphi = geometry.d_d_varphi @ X1c
+    d_Y1s_d_varphi = geometry.d_d_varphi @ Y1s
+    d_Y1c_d_varphi = geometry.d_d_varphi @ Y1c
+    rotation = iotaN * window
+    twist = signs * area * geometry.abs_G0_over_B0 * geometry.torsion
+    factor = inputs.spsi * B0 / geometry.abs_G0_over_B0 / area
+    tn = inputs.sG * B0 * geometry.curvature
+    nt = tn
+    bb = factor * (X1c * d_Y1s_d_varphi - rotation * X1c * Y1c)
+    nn = factor * (d_X1c_d_varphi * Y1s + rotation * X1c * Y1c)
+    bn = factor * (-twist - rotation * X1c**2)
+    nb = factor * (
+        d_Y1c_d_varphi * Y1s - d_Y1s_d_varphi * Y1c + twist + rotation * (Y1s**2 + Y1c**2)
+    )
+
+    X1s = jnp.zeros_like(X1c)
+    if qi is not None:
+        X1s, X1c = _untwist(X1s, X1c, qi.alpha)
+        Y1s, Y1c = _untwist(Y1s, Y1c, qi.alpha)
     untwisting_angle = -helicity * inputs.axis.nfp * geometry.varphi
     X1s_untwisted, X1c_untwisted = _untwist(X1s, X1c, untwisting_angle)
     Y1s_untwisted, Y1c_untwisted = _untwist(Y1s, Y1c, untwisting_angle)
@@ -122,24 +221,6 @@ def first_order_solution(
     elongation = (p + jnp.sqrt(p**2 - 4 * q**2)) / (2 * jnp.abs(q))
     mean_elongation = jnp.sum(elongation * geometry.d_l_d_phi) / jnp.sum(geometry.d_l_d_phi)
 
-    d_X1c_d_varphi = geometry.d_d_varphi @ X1c
-    d_Y1s_d_varphi = geometry.d_d_varphi @ Y1s
-    d_Y1c_d_varphi = geometry.d_d_varphi @ Y1c
-    factor = inputs.spsi * inputs.B0 / geometry.abs_G0_over_B0
-    tn = inputs.sG * inputs.B0 * geometry.curvature
-    nt = tn
-    bb = factor * (X1c * d_Y1s_d_varphi - iotaN * X1c * Y1c)
-    nn = factor * (d_X1c_d_varphi * Y1s + iotaN * X1c * Y1c)
-    bn = factor * (
-        -inputs.sG * inputs.spsi * geometry.abs_G0_over_B0 * geometry.torsion - iotaN * X1c**2
-    )
-    nb = factor * (
-        d_Y1c_d_varphi * Y1s
-        - d_Y1s_d_varphi * Y1c
-        + inputs.sG * inputs.spsi * geometry.abs_G0_over_B0 * geometry.torsion
-        + iotaN * (Y1s**2 + Y1c**2)
-    )
-    tt = jnp.zeros_like(tn)
     grad_B_axis_cylindrical = _assemble_gradient(
         geometry.tangent_cylindrical,
         geometry.normal_cylindrical,
@@ -165,9 +246,10 @@ def first_order_solution(
         tt=tt,
     )
     grad_B_frobenius_squared = jnp.sum(grad_B_axis**2, axis=(-2, -1))
-    L_grad_B = inputs.B0 * jnp.sqrt(2 / grad_B_frobenius_squared)
-    B_axis_cylindrical = inputs.sG * inputs.B0 * geometry.tangent_cylindrical
-    B_axis = inputs.sG * inputs.B0 * geometry.tangent_cartesian
+    L_grad_B = B0 * jnp.sqrt(2 / grad_B_frobenius_squared)
+    signed_B0 = inputs.sG * (B0 if qi is None else B0[:, None])
+    B_axis_cylindrical = signed_B0 * geometry.tangent_cylindrical
+    B_axis = signed_B0 * geometry.tangent_cartesian
 
     return NearAxisSolution(
         inputs=inputs,
@@ -193,6 +275,7 @@ def first_order_solution(
         grad_B_axis_cylindrical=grad_B_axis_cylindrical,
         grad_B_axis=grad_B_axis,
         L_grad_B=L_grad_B,
+        qi=qi,
     )
 
 
@@ -350,6 +433,104 @@ def Qsc(
         diagnostics=diagnostics,
         root_options=root_options,
     )
+
+
+_QI_REQUIREMENTS = (
+    "delta must lie in (0, pi/nfp]",
+    "B0 must be positive and its Boozer angle must converge",
+    "the axis curvature needs simple zeros at phi = 0 and pi/nfp only, an integer helicity and "
+    "enough nphi to resolve the frame",
+    "d/curvature must be finite and keep one sign",
+    "the sigma equation must converge",
+)
+
+
+@partial(jax.jit, static_argnames=("root_options",))
+def _solve_qi(
+    inputs: QiInputs, *, root_options: RootSolveOptions
+) -> tuple[NearAxisSolution, jax.Array]:
+    geometry = _axis_geometry(inputs.axis, inputs.nphi, qi_field=inputs.field_strength)
+    sigma, iota, report = solve_sigma(inputs, geometry, root_options=root_options)
+    d_bar = _qi_field(inputs, geometry).d_bar
+    passed = jnp.stack(
+        (
+            (inputs.delta > 0) & (inputs.delta <= jnp.pi / inputs.axis.nfp),
+            jnp.all(jnp.isfinite(geometry.varphi)),
+            geometry.diagnostics.frenet_valid,
+            jnp.all(jnp.isfinite(d_bar)) & (jnp.min(d_bar) * jnp.max(d_bar) > 0),
+            report.converged,
+        )
+    )
+    # Multiplication, unlike jnp.where, carries NaN into forward and reverse derivatives.
+    gate = jnp.where(jnp.all(passed), 1.0, jnp.nan)
+    return first_order_solution(inputs, geometry, sigma * gate, iota * gate, report), passed
+
+
+def Qic(
+    rc: ArrayLike,
+    zs: ArrayLike,
+    nfp: int = 1,
+    *,
+    B0_vals: ArrayLike,
+    d_svals: ArrayLike = (0.0,),
+    d_over_curvature: ArrayLike = 0.0,
+    omn_method: str = "non-zone",
+    k_buffer: int = 1,
+    delta: ArrayLike | None = None,
+    sigma0: ArrayLike = 0.0,
+    I2: ArrayLike = 0.0,
+    sG: int = 1,
+    spsi: int = 1,
+    nphi: int = 151,
+    inflection_modes: tuple[int, int] = (2, 1),
+    root_options: RootSolveOptions = DEFAULT_ROOT_OPTIONS,
+) -> NearAxisSolution:
+    """Solve a first-order stellarator-symmetric quasi-isodynamic configuration.
+
+    ``B0 = sum B0_vals[m] cos(m nfp varphi)`` [T] is the on-axis field, with its maximum at
+    ``varphi = 0``, and ``d = d_over_curvature * curvature + sum d_svals[m] sin(m nfp varphi)``
+    [1/m] the first-order amplitude; entry 0 of ``d_svals`` has no effect. The field-line label
+    departs from omnigenity either over the whole period (``omn_method="non-zone"``, as
+    ``x**(2 k_buffer + 1)``) or in buffers of Boozer width ``delta`` (default ``0.2 pi / nfp``)
+    next to the maximum (``"buffer"``).
+
+    The radial cosine modes ``inflection_modes = (even, odd)`` are overwritten so that the
+    curvature vanishes at ``phi = 0`` and ``pi/nfp``. ``nphi`` must be odd. Arrays, ``delta``,
+    ``sigma0`` and ``I2`` are differentiable. An invalid configuration or a failed solve raises
+    ``ValueError``; under a JAX transformation ``iota``, ``sigma`` and their derivatives are NaN.
+    """
+
+    inputs = QiInputs(
+        axis=_qi_axis(
+            rc=rc, zs=zs, nfp=nfp, even_mode=inflection_modes[0], odd_mode=inflection_modes[1]
+        ),
+        **{
+            name: jnp.asarray(value, dtype=float)
+            for name, value in dict(
+                B0_vals=B0_vals,
+                d_svals=d_svals,
+                d_over_curvature=d_over_curvature,
+                delta=0.2 * jnp.pi / nfp if delta is None else delta,
+                sigma0=sigma0,
+                I2=I2,
+            ).items()
+        },
+        omn_method=omn_method,
+        k_buffer=k_buffer,
+        nphi=nphi,
+        sG=sG,
+        spsi=spsi,
+    )
+    solution, passed = _solve_qi(inputs, root_options=root_options)
+    if not isinstance(solution.iota, jax.core.Tracer):
+        for requirement, satisfied in zip(_QI_REQUIREMENTS, passed.tolist(), strict=True):
+            if not satisfied:
+                raise ValueError(
+                    f"No quasi-isodynamic solution: {requirement} (sigma residual "
+                    f"{solution.root_report.residual_norm:.1e}, "
+                    f"tolerance {solution.root_report.tolerance:.1e})."
+                )
+    return solution
 
 
 @cache

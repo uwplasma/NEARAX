@@ -159,6 +159,60 @@ class NearAxisInputs:
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True)
+class QiInputs:
+    """Normalized inputs to a first-order quasi-isodynamic solve; see :func:`pyqsc_jax.Qic`."""
+
+    axis: Axis
+    B0_vals: jax.Array
+    d_svals: jax.Array
+    d_over_curvature: jax.Array
+    delta: jax.Array
+    sigma0: jax.Array
+    I2: jax.Array
+    omn_method: str = field(metadata={"static": True})
+    k_buffer: int = field(metadata={"static": True})
+    nphi: int = field(metadata={"static": True})
+    sG: int = field(metadata={"static": True})
+    spsi: int = field(metadata={"static": True})
+    order: ClassVar[int] = 1
+
+    def __post_init__(self) -> None:
+        if self.sG not in (-1, 1) or self.spsi not in (-1, 1):
+            raise ValueError("sG and spsi must be +1 or -1.")
+        if self.omn_method not in ("buffer", "non-zone"):
+            raise ValueError("omn_method must be 'buffer' or 'non-zone'.")
+        if type(self.k_buffer) is not int or self.k_buffer < 1:
+            raise ValueError("k_buffer must be a positive integer.")
+
+    @property
+    def B0(self) -> jax.Array:
+        """Constant reference field: the toroidal flux is ``spsi * B0 * r**2 / 2``."""
+        return self.B0_vals[0]
+
+    def field_strength(self, varphi: jax.Array) -> jax.Array:
+        """On-axis field strength at Boozer toroidal angles ``varphi``."""
+        modes = self.axis.nfp * jnp.arange(self.B0_vals.size)
+        return jnp.cos(varphi[:, None] * modes) @ self.B0_vals
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True)
+class QiFirstOrder:
+    """Sampled quasi-isodynamic field: ``|B| = B0 (1 + r d cos(vartheta - alpha))``.
+
+    ``vartheta`` is the helical angle in which the shape coefficients are periodic,
+    ``d_bar = d / curvature`` and ``window = 1 - (d alpha / d varphi) / iotaN``.
+    """
+
+    B0: jax.Array
+    d: jax.Array
+    d_bar: jax.Array
+    alpha: jax.Array
+    window: jax.Array
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True)
 class SecondOrderData:
     """Complete second-order coefficient solution and direct diagnostics."""
 
@@ -265,7 +319,7 @@ class NearAxisSolution:
     for them.
     """
 
-    inputs: NearAxisInputs
+    inputs: NearAxisInputs | QiInputs
     geometry: AxisGeometry
     root_report: RootSolveReport
     sigma: jax.Array
@@ -293,6 +347,7 @@ class NearAxisSolution:
     field_jet: FieldJet | None = None
     singularity: SingularityDiagnostics | None = None
     third_order: ThirdOrderData | None = None
+    qi: QiFirstOrder | None = None
 
     _SECOND_ORDER_NAMES: ClassVar[frozenset[str]] = frozenset(
         field.name for field in SecondOrderData.__dataclass_fields__.values()
@@ -326,6 +381,8 @@ class NearAxisSolution:
     def __getattr__(self, name: str):
         if name in ("rc", "zs", "rs", "zc", "nfp", "nfourier"):
             return getattr(self.axis, name)
+        if name in QiFirstOrder.__dataclass_fields__ and self.qi is not None:
+            return getattr(self.qi, name)
         if name in ("etabar", "sigma0", "B0", "I2", "sG", "spsi", "nphi", "B2s", "B2c", "p2"):
             return getattr(self.inputs, name)
         if name in ("d_d_phi", "d_d_varphi", "d_l_d_phi"):
@@ -436,7 +493,7 @@ class NearAxisSolution:
             jnp.any(self.rs != 0)
             | jnp.any(self.zc != 0)
             | (self.sigma0 != 0)
-            | ((self.inputs.order > 1) & (self.B2s != 0))
+            | (self.inputs.order > 1 and self.B2s != 0)
         )
 
     @property
