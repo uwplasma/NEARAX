@@ -7,9 +7,10 @@
 `rc, zs, rs, zc, nfp, etabar, sigma0, B0, I2, sG, spsi, nphi, B2s, B2c, p2, order`.
 The JAX options `root_options` and `diagnostics` are keyword-only.
 
-Install the optional `qsc` package for published configurations. For example,
-`Qsc.from_paper("precise QA", nphi=31)` gets the input defaults from pyQSC and
-solves with JAX. Keep the name static when tracing. The returned solution exposes
+The package includes 20 input sets from [pyQSC](https://github.com/landreman/pyQSC/blob/cd75359ea47548d5db7ccb458c100085c04ba1bc/qsc/configurations.py).
+For example, `Qsc.from_paper("precise QA", nphi=31)` overrides the grid size
+without importing pyQSC. Integers 1–5 and strings `"5.1"` through `"5.5"` select
+the corresponding second-order examples. Keep the name static when tracing. The returned solution exposes
 the input coefficients directly, `order` as a string, `R0p` and `Z0p` in cylindrical
 angle, the differentiation matrices, `d_l_d_varphi`, `inv_L_grad_B` and `lasym`.
 
