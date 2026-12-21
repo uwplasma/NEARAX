@@ -333,13 +333,13 @@ def _near_axis_profiles(inputs: Any, radius: Any) -> tuple[Any, Any, Any]:
     """VMEC ``(AM[0], PHIEDGE, CURTOR)`` of the near-axis solution at boundary radius ``r``.
 
     Pressure ``p = p0 (1 - s)`` with ``p0 = -p2 r**2``; ``PHIEDGE = pi r**2 B0``; the enclosed
-    toroidal current is ``2 pi I2 r**2 / mu0`` (all SI).
+    toroidal current is ``2 pi spsi I2 r**2 / mu0``, signed relative to that flux (all SI).
     """
 
     return (
         -inputs.p2 * radius**2,
         jnp.pi * radius**2 * inputs.B0,
-        2 * jnp.pi * inputs.I2 * radius**2 / MU0,
+        2 * jnp.pi * inputs.spsi * inputs.I2 * radius**2 / MU0,
     )
 
 

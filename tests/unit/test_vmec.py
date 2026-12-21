@@ -133,6 +133,28 @@ def test_first_and_third_order_exports_and_finite_beta_profiles(tmp_path):
     assert "AM =" in contents and "CURTOR =" in contents
 
 
+def test_current_sign_does_not_depend_on_the_poloidal_orientation(tmp_path):
+    """Reversing theta flips spsi, I2 and iota: the same field needs the same PHIEDGE and CURTOR."""
+
+    exports, iotas = [], []
+    for spsi in (1, -1):
+        s = qsc.Qsc(
+            rc=[1.0, 0.045],
+            zs=[0.0, -0.045],
+            nfp=3,
+            etabar=-0.9,
+            nphi=31,
+            I2=0.05 * spsi,
+            spsi=spsi,
+        )
+        exports.append(qsc.to_vmec(s, tmp_path / "input", r=0.02, ntheta=16, mpol=4, ntor=4))
+        iotas.append(s.iota)
+    np.testing.assert_allclose(iotas[1], -iotas[0], rtol=1e-12)
+    for export in exports:
+        np.testing.assert_allclose(export.phiedge, 4e-4 * np.pi, rtol=1e-12)
+        np.testing.assert_allclose(export.curtor, 100.0, rtol=1e-12)
+
+
 def test_legacy_to_vmec_exposes_boundary_coefficients(tmp_path):
     """The adapter's to_vmec writes a file and exposes RBC/RBS/ZBC/ZBS of shape (m, 2n+1)."""
 

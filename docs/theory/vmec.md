@@ -48,7 +48,7 @@ converge, then writes:
 | `NTOR`, `NFP` | `ntor`, $n_\mathrm{fp}$ |
 | `PHIEDGE` | $\pi r^2B_0$ |
 | `AM` (power series) | $(-p_2r^2,\ p_2r^2)$, i.e. $p(s) = -p_2r^2(1 - s)$ with $s$ the normalized flux |
-| `CURTOR`, `NCURR = 1`, `AC = 1` | $2\pi I_2r^2/\mu_0$ |
+| `CURTOR`, `NCURR = 1`, `AC = 1` | $2\pi s_\psi I_2r^2/\mu_0$ |
 | `RAXIS_CC`, `RAXIS_CS` | `rc`, `-rs` |
 | `ZAXIS_CC`, `ZAXIS_CS` | `zc`, `-zs` |
 | boundary | every `RBC`, `ZBS` (and `RBS`, `ZBC` if `LASYM`) above the tolerance |
