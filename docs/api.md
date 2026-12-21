@@ -9,6 +9,7 @@ functions need 64-bit JAX.
 ```{eval-rst}
 .. autofunction:: pyqsc_jax.solve
 .. autofunction:: pyqsc_jax.Qsc
+.. autofunction:: pyqsc_jax.Qic
 .. autoclass:: pyqsc_jax.Axis
    :members: stellarator_symmetric, from_dofs, dofs, nfourier, with_dofs, stellarator_symmetry_residual
 .. autoclass:: pyqsc_jax.RootSolveOptions
@@ -23,6 +24,10 @@ functions need 64-bit JAX.
    :members: with_diagnostics
    :undoc-members: false
 .. autoclass:: pyqsc_jax.NearAxisInputs
+   :no-members:
+.. autoclass:: pyqsc_jax.QiInputs
+   :no-members:
+.. autoclass:: pyqsc_jax.QiFirstOrder
    :no-members:
 .. autoclass:: pyqsc_jax.SecondOrderData
    :no-members:

@@ -120,7 +120,8 @@ def surface_field_strength(
 ) -> jax.Array:
     """Near-axis ``|B|`` [T] on the :func:`surface_coordinates` grid.
 
-    ``|B| = B0 (1 + r etabar cos(vartheta))`` at first order, plus
+    ``|B| = B0 (1 + r curvature (X1c cos(vartheta) + X1s sin(vartheta)))`` at first order
+    (``r etabar cos(vartheta)`` in quasisymmetry), plus
     ``r**2 (B20 + B2c cos(2 vartheta) + B2s sin(2 vartheta))`` for ``r2``/``r3`` solutions,
     with the helical angle ``vartheta = theta - (iota - iotaN) varphi`` at each axis node.
     The ``r**3`` field strength is not included.
@@ -129,7 +130,8 @@ def surface_field_strength(
     inputs = solution.inputs
     theta = jnp.linspace(0, 2 * jnp.pi, ntheta, endpoint=False)[:, None]
     helical = theta - (solution.iota - solution.iotaN) * solution.varphi[None, :]
-    field_strength = inputs.B0 * (1 + radius * inputs.etabar * jnp.cos(helical))
+    first = solution.X1c * jnp.cos(helical) + solution.X1s * jnp.sin(helical)
+    field_strength = solution.B0 * (1 + radius * solution.curvature * first)
     if solution.second_order is not None:
         field_strength = field_strength + radius**2 * (
             solution.B20[None, :]

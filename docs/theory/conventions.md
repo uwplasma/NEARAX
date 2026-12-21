@@ -18,7 +18,7 @@ degree-of-freedom vector is ordered `rc, rs, zc, zs`. A stellarator-symmetric ax
 
 ## Grid and Frenet frame
 
-Every quantity is sampled on the endpoint-free grid of one field period,
+The constant-field solver samples the axis on the endpoint-free grid of one field period,
 
 $$
 \phi_j = \frac{2\pi j}{n_\mathrm{fp} n_\phi},\qquad j = 0,\dots,n_\phi-1,
@@ -47,7 +47,7 @@ cylindrical radius, frame orthogonality and frame determinant are reported in
 
 ## Boozer toroidal angle
 
-The Boozer angle $\varphi$ satisfies
+For constant $B_0$, the Boozer angle $\varphi$ satisfies
 
 $$
 \frac{d\varphi}{d\phi} = \frac{B_0}{|G_0|}\frac{d\ell}{d\phi},\qquad
@@ -59,6 +59,32 @@ with $L$ the axis length, so $\varphi$ advances by $2\pi/n_\mathrm{fp}$ per peri
 respect to $\varphi$ use the Fourier collocation matrix $D_\phi$ of Weideman and Reddy
 {cite}`weideman2000matlab`, $D_\varphi = \mathrm{diag}(d\varphi/d\phi)^{-1}D_\phi$
 (`geometry.d_d_varphi`); they are spectrally accurate for periodic functions.
+
+### Signed frame for quasi-isodynamic axes
+
+{func}`pyqsc_jax.Qic` assumes simple curvature zeros at the start and midpoint of a field
+period. For a stellarator-symmetric axis, the acceleration at either point is radial and
+equals $R'' - R$, with derivatives taken in cylindrical angle. It is set to zero at both
+points by solving
+
+$$
+\sum_{m\ \mathrm{even}} [1+(m n_\mathrm{fp})^2]R_{cm} =
+\sum_{m\ \mathrm{odd}} [1+(m n_\mathrm{fp})^2]R_{cm} = 0.
+$$
+
+`inflection_modes` selects one positive mode of each parity to determine from the
+other coefficients. The mean radius stays fixed. These two linear conditions
+do not exclude additional zeros or guarantee that the zeros are simple.
+An odd grid shifted by one third of a cell
+avoids both zeros. Curvature changes sign at the midpoint, reversing the normal
+and binormal together. The minimum-curvature diagnostic uses the magnitude.
+
+For positive $B_0(\varphi)$ the local ratio $|G_0|/B_0$ varies along the axis.
+Each Picard step sets $|G_0|$ to the grid mean of $B_0(\varphi) d\ell/d\phi$
+and integrates $d\varphi/d\phi-1$ spectrally. Interpolating the periodic offset
+back to $\phi=0$ fixes its integration constant. The angle and slope return NaN
+if any final field sample is nonpositive or the next update after 20 steps
+changes the angle by at least 100 machine epsilons in radians.
 
 ## Signs, helicity and the helical angle
 
