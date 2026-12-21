@@ -4,8 +4,8 @@
 
 ```python
 export = qsc.to_vmec(solution, "input.qa", r=0.005, mpol=12, ntor=14,
-                     parameters={"ns_array": (15, 31), "ftol_array": (1e-10, 1e-12),
-                                 "niter_array": (2000, 4000)})
+                     parameters={"ns_array": (15, 31), "ftol_array": (1e-13, 1e-16),
+                                 "niter_array": (5000, 20000)})
 export.boundary.maximum_R_reconstruction_error
 ```
 
@@ -41,7 +41,8 @@ differentiable parameter pytree. `problem.parameters_for(new_solution)` maps ano
 near-axis solution with the same `nfp` into that pytree, so gradients flow from the
 near-axis inputs through the boundary map and the VMEX equilibrium. The quasisymmetry
 helicity defaults to $(M, N) = (1, -N_\mathrm{frame})$; the traceable quasisymmetry profile
-requires stellarator symmetry (pass `qs_surfaces=()` for asymmetric boundaries).
+requires stellarator symmetry (pass `qs_surfaces=()` for asymmetric boundaries) and is off by
+default for quasi-isodynamic solutions.
 `VmexRadialQuantities.iota` uses the pyQSC_JAX sign; `iota_vmec` keeps VMEC's.
 The interface was validated against VMEX commit `2a40d756`
 (`problem.validated_commit`); {doc}`../examples/14_vmex_radial_profiles` runs it.

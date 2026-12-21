@@ -244,6 +244,39 @@ def test_inputs_and_unsupported_outputs_are_rejected():
             qsc.Qic(**(BUFFER | overrides))
     solution = qsc.Qic(**BUFFER, nphi=61)
     assert solution.order == "r1" and not solution.lasym
-    with pytest.raises(ValueError, match="VMEC"):
-        qsc.vmec_boundary(solution, 0.05)
     assert not hasattr(solution, "etabar")
+
+
+@CASES
+def test_exported_boundary_encloses_the_flux_tube_volume(case):
+    """Pappus: centred ellipses of area pi r^2 Bbar/B0 enclose V = pi r^2 Bbar int dl/B0.
+
+    The volume comes from the VMEC coefficients alone, V = (1/2) int R^2 (dZ/dtheta) dtheta dphi.
+    """
+
+    radius = 0.02
+    s = qsc.Qic(**case, nphi=201)
+    errors = []
+    for mpol, ntor in ((4, 12), (8, 60)):
+        b = qsc.vmec_boundary(s, radius, ntheta=40, mpol=mpol, ntor=ntor)
+        assert bool(b.toroidal_angle_converged)
+        m, n = np.arange(mpol + 1), np.arange(-ntor, ntor + 1)
+        theta, phi = 2 * np.pi * np.arange(32) / 32, 2 * np.pi * np.arange(256) / 256
+        angle = m[:, None, None] * theta[:, None] - n[:, None, None, None] * phi
+        R = np.einsum("nm,nmtp", b.RBC, np.cos(angle))
+        dZ = np.einsum("nm,nmtp", b.ZBS * m, np.cos(angle))
+        volume = 2 * np.pi**2 * np.mean(R**2 * dZ)
+        lengths = s.d_l_d_phi * case["B0_vals"][0] / s.B0
+        expected = 2 * np.pi**2 * radius**2 * float(jnp.mean(lengths))
+        errors.append(abs(abs(volume) / expected - 1))
+    assert errors[1] < 5e-6
+    assert errors[1] < 0.01 * errors[0]
+
+
+def test_vmec_input_of_a_quasi_isodynamic_field(tmp_path):
+    """PHIEDGE = pi r^2 Bbar, CURTOR = 2 pi r^2 I2 / mu0 and zero pressure."""
+
+    export = qsc.to_vmec(qsc.Qic(**BUFFER, nphi=61, I2=0.05), tmp_path / "input.qi", r=0.02)
+    assert not export.lasym and export.pressure_axis == 0
+    np.testing.assert_allclose((export.phiedge, export.curtor), (4e-4 * np.pi, 100.0), rtol=1e-12)
+    assert "omn_method = buffer" in export.path.read_text()

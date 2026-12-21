@@ -7,7 +7,8 @@ its foot point, not by the cylindrical angle $\phi$ that VMEC {cite}`hirshman198
 For each $(\theta, \phi_0)$ the displacement
 $X\mathbf n + Y\mathbf b + Z\mathbf t$ (untwisted coefficients through the solved order,
 including the $r^3$ correction) is added to the axis point, periodically interpolated in
-$\phi_0$, and converted to
+$\phi_0$ (linearly; by the trigonometric interpolant for quasi-isodynamic solutions, whose
+axis grid does not start at $\phi=0$), and converted to
 
 $$
 R = \sqrt{(R_0 + \Delta_R)^2 + \Delta_\phi^2},\qquad
@@ -46,7 +47,7 @@ converge, then writes:
 |---|---|
 | `MPOL` | `mpol + 1` |
 | `NTOR`, `NFP` | `ntor`, $n_\mathrm{fp}$ |
-| `PHIEDGE` | $\pi r^2B_0$ |
+| `PHIEDGE` | $\pi r^2B_0$ (quasi-isodynamic: $\pi r^2\bar B$, with $\bar B$ the mean of $B_0(\varphi)$) |
 | `AM` (power series) | $(-p_2r^2,\ p_2r^2)$, i.e. $p(s) = -p_2r^2(1 - s)$ with $s$ the normalized flux |
 | `CURTOR`, `NCURR = 1`, `AC = 1` | $2\pi s_\psi I_2r^2/\mu_0$ |
 | `RAXIS_CC`, `RAXIS_CS` | `rc`, `-rs` |
@@ -66,6 +67,33 @@ then silently drops its $m = \mathrm{mpol}$ row. The same convention holds for
 toroidal angle runs opposite to the one used here; VMEC therefore reports $\iota$ with the
 opposite sign. `VmexRadialQuantities.iota` is converted back to the pyQSC_JAX sign and
 `iota_vmec` keeps VMEC's.
+
+## Quasi-isodynamic boundaries
+
+At first order each section normal to the axis is a centred ellipse of area $\pi r^2\bar B/B_0$,
+so by Pappus' theorem the boundary encloses exactly
+
+$$
+V = \pi r^2\bar B\oint\frac{d\ell}{B_0},
+$$
+
+which the tests compare with the volume of the exported Fourier series. The field inside
+agrees with the first-order one up to $O(r^2)$ {cite}`plunk2019direct`. Seeing this needs force
+residuals near $10^{-16}$, the default of {class}`~pyqsc_jax.VmecInputParameters`: for the case
+of example 16 at $r = 0.025$ m, $10^{-12}$ gives half the converged difference in $\iota$.
+
+These boundaries need more toroidal modes than quasisymmetric ones, and the default `ntor = 14`
+is too low for the non-zone label. For one field period at $r = 0.02$ m:
+
+| label | `ntor` | relative volume error | largest error in $R$ |
+|---|---|---|---|
+| buffer | 30 | $3\times10^{-9}$ | $9\times10^{-6}$ m |
+| non-zone | 30 | $5\times10^{-5}$ | $1.4\times10^{-3}$ m |
+| non-zone | 60 | $2\times10^{-6}$ | $3\times10^{-4}$ m |
+| non-zone | 90 | $9\times10^{-8}$ | $5\times10^{-5}$ m |
+
+Use `ntor` of at least 60 for the non-zone label, with `ntor_max` raised to match and
+$n_\phi\ge 2n_\mathrm{tor}+1$, and check `maximum_R_reconstruction_error`.
 
 ## Scope
 

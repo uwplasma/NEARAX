@@ -16,9 +16,12 @@ DELTA = 0.2 * np.pi
 NPHI = 151
 RADIUS = 0.02
 NTHETA = 64
+VMEC_RADIUS = 0.05
+VMEC_FTOL = 1e-16  # looser force tolerances do not converge iota at small radius
 SAVE_OUTPUT = True
 SHOW_FIGURE = False
 OUTPUT = Path("examples/output/16_first_order_qi.png")
+VMEC_INPUT = Path("examples/output/input.qi")
 
 print("Solving first-order QI configuration...")
 solution = qsc.Qic(
@@ -27,6 +30,13 @@ solution = qsc.Qic(
 print("iota:", float(solution.iota))
 print("sigma residual:", float(solution.root_report.residual_norm))
 print("maximum elongation:", float(solution.elongation.max()))
+
+controls = {"ns_array": (16,), "ftol_array": (VMEC_FTOL,), "niter_array": (30000,)}
+export = qsc.to_vmec(
+    solution, VMEC_INPUT, r=VMEC_RADIUS, mpol=6, ntor=24, ntor_max=24, parameters=controls
+)
+print("VMEC input:", export.path)
+print("maximum R error [m]:", float(export.boundary.maximum_R_reconstruction_error))
 
 strength = np.asarray(surface_field_strength(solution, radius=RADIUS, ntheta=NTHETA))[:, :-1]
 varphi = np.asarray(solution.varphi)

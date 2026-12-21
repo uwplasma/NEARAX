@@ -63,14 +63,18 @@ class VmecBoundary:
 
 @dataclass(frozen=True)
 class VmecInputParameters:
-    """Numerical controls written to a VMEC ``&INDATA`` namelist."""
+    """Numerical controls written to a VMEC ``&INDATA`` namelist.
+
+    Keep the last ``ftol_array`` entry near 1e-16: with looser tolerances the transform of a thin
+    boundary is not converged and does not approach the near-axis value as ``r**2``.
+    """
 
     delt: float = 0.9
     nstep: int = 200
     tcon0: float = 2.0
     ns_array: tuple[int, ...] = (15, 31, 61)
-    ftol_array: tuple[float, ...] = (1.0e-10, 1.0e-11, 1.0e-12)
-    niter_array: tuple[int, ...] = (2000, 3000, 5000)
+    ftol_array: tuple[float, ...] = (1.0e-12, 1.0e-14, 1.0e-16)
+    niter_array: tuple[int, ...] = (5000, 10000, 30000)
 
     def __post_init__(self) -> None:
         lengths = {len(self.ns_array), len(self.ftol_array), len(self.niter_array)}
@@ -110,6 +114,22 @@ def _periodic_interpolate(
     return jnp.interp(wrapped, extended_grid, extended_values)
 
 
+def _axis_sampler(solution: NearAxisSolution, phi0: jax.Array):
+    """Map one-period arrays on ``solution.phi`` to axis angles ``phi0``.
+
+    Linear for quasisymmetric solutions; trigonometric on the shifted quasi-isodynamic grid.
+    """
+
+    period = 2 * jnp.pi / solution.inputs.axis.nfp
+    if solution.qi is None:
+        return lambda values: _periodic_interpolate(phi0, solution.phi, values, period)
+    nphi = solution.inputs.nphi  # odd, so there is no Nyquist mode
+    modes = jnp.arange(nphi // 2 + 1)
+    angle = (2 * jnp.pi / period) * (phi0 - solution.phi[0])
+    phase = jnp.exp(1j * angle[..., None] * modes) * jnp.where(modes == 0, 1, 2) / nphi
+    return lambda values: jnp.real(phase @ jnp.fft.rfft(values))
+
+
 def _displacements(
     solution: NearAxisSolution, radius: ArrayLike, theta: ArrayLike, sample
 ) -> tuple[jax.Array, jax.Array, jax.Array]:
@@ -147,12 +167,9 @@ def frenet_displacements(
     solution: NearAxisSolution, radius: jax.Array, theta: jax.Array, phi0: jax.Array
 ) -> tuple[jax.Array, jax.Array, jax.Array]:
     """Frenet displacements ``(X, Y, Z)`` [m] at radius ``r`` [m], angle ``theta`` and axis
-    angle ``phi0``, including every order the solution carries (linear periodic interpolation)."""
+    angle ``phi0``, including every order the solution carries."""
 
-    period = 2 * jnp.pi / solution.inputs.axis.nfp
-    return _displacements(
-        solution, radius, theta, lambda v: _periodic_interpolate(phi0, solution.phi, v, period)
-    )
+    return _displacements(solution, radius, theta, _axis_sampler(solution, phi0))
 
 
 def _surface_at_axis_angle(
@@ -160,8 +177,7 @@ def _surface_at_axis_angle(
 ) -> tuple[jax.Array, jax.Array, jax.Array]:
     """Cylindrical ``(R, Z, phi)`` of the surface point attached to axis angle ``phi0``."""
 
-    period = 2 * jnp.pi / solution.inputs.axis.nfp
-    interpolate = lambda values: _periodic_interpolate(phi0, solution.phi, values, period)  # noqa: E731
+    interpolate = _axis_sampler(solution, phi0)
     X, Y, Z = frenet_displacements(solution, radius, theta, phi0)
     geometry = solution.geometry
     delta_R, delta_phi, delta_Z = (
@@ -181,13 +197,11 @@ def _surface_at_axis_angle(
 def uniform_cylindrical_surface(
     solution: NearAxisSolution, radius: ArrayLike, *, ntheta: int = 32, newton_iterations: int = 6
 ) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
-    """Map a near-axis boundary to a uniform cylindrical-toroidal grid."""
+    """Map a near-axis boundary to a uniform cylindrical-toroidal grid starting at 0."""
 
-    if solution.qi is not None:
-        raise ValueError("VMEC boundaries need an axis grid starting at phi = 0, not a QI grid.")
     radius = jnp.asarray(radius)
     theta = jnp.linspace(0, 2 * jnp.pi, ntheta, endpoint=False)[:, None]
-    target_phi = jnp.broadcast_to(solution.phi[None, :], (ntheta, solution.inputs.nphi))
+    target_phi = jnp.broadcast_to(solution.phi - solution.phi[0], (ntheta, solution.inputs.nphi))
     phi0 = target_phi
 
     def newton_step(_iteration, current_phi0):
@@ -416,6 +430,8 @@ def to_vmec(
 
     ``mpol`` is the highest poloidal index written, so the namelist has ``MPOL = mpol + 1``:
     VMEC retains ``m < MPOL``. (pyQSC writes ``MPOL = mpol`` and so drops its ``m = mpol`` row.)
+    Compare an equilibrium with the near-axis solution only at force residuals near 1e-16, the
+    default of :class:`VmecInputParameters`.
     """
 
     radius = float(r)
@@ -458,9 +474,13 @@ def to_vmec(
     inputs = solution.inputs
     axis = inputs.axis
     pressure_axis, phiedge, curtor = map(float, _near_axis_profiles(inputs, radius))
+    if solution.qi is None:
+        shape = f"etabar = {float(inputs.etabar):.16e}"
+    else:
+        shape = f"omn_method = {inputs.omn_method}"
     lines = [
         "! Generated deterministically by pyQSC_JAX.",
-        f"! Near-axis radius r = {radius:.16e}; etabar = {float(inputs.etabar):.16e}.",
+        f"! Near-axis radius r = {radius:.16e}; {shape}.",
         (
             f"! nphi = {inputs.nphi}; order = r{inputs.order}; ntheta = {ntheta};"
             f" highest poloidal index = {mpol}; ntor = {effective_ntor}."
@@ -737,7 +757,7 @@ def to_vmex_problem(
     solution: NearAxisSolution,
     *,
     r: float = 0.03,
-    qs_surfaces: Any = (0.25, 0.5, 0.75, 1.0),
+    qs_surfaces: Any = None,
     helicity_m: int = 1,
     helicity_n: int | None = None,
     ntheta: int = 24,
@@ -758,10 +778,14 @@ def to_vmex_problem(
     ``mpol`` is the maximum retained poloidal Fourier index in the
     pyQSC_JAX conversion. VMEX therefore receives ``MPOL = mpol + 1``.
     Pressure and current use the same near-axis-consistent profiles as
-    :func:`pyqsc_jax.to_vmec`.
+    :func:`pyqsc_jax.to_vmec`. ``qs_surfaces`` defaults to ``(0.25, 0.5, 0.75, 1.0)``,
+    or to none for a quasi-isodynamic solution. The default ``ftol`` suits optimization;
+    comparisons with the near-axis transform at small ``r`` need a much smaller one.
     """
 
     vmex = _import_vmex()
+    if qs_surfaces is None:
+        qs_surfaces = (0.25, 0.5, 0.75, 1.0) if solution.qi is None else ()
     radius = float(r)
     _require(np.isfinite(radius) and radius > 0, "r must be positive and finite.")
     surfaces = _validated_surfaces(qs_surfaces)
