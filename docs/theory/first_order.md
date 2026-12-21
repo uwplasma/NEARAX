@@ -143,6 +143,9 @@ $x = n_\mathrm{fp}\,y/\pi$, the two published ways of closing it are
 The grid is shifted off the curvature zeros, so $\sigma(0) = \sigma_0$ is imposed on the
 trigonometric interpolant. Both labels have a jump in a high derivative at the maximum or at
 the buffer edges, so convergence in $n_\phi$ is algebraic: repeat the solve on a finer grid.
+With the non-zone label the field gradient converges more slowly than $\iota$: the trace of
+`grad_B_axis` reaches 6 % of its largest entry at $n_\phi = 151$ and 0.6 % at 301, so use a finer
+grid for gradient quantities.
 The axis must be stellarator symmetric with simple curvature zeros and an integer helicity,
 and $d/\kappa$ must keep one sign. A violated condition or a failed solve raises
 `ValueError`; inside `jit`, `grad` or `vmap`, where nothing can be raised, $\iota$, $\sigma$ and

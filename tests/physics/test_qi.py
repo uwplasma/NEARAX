@@ -115,6 +115,70 @@ def test_buffered_solution_and_vacuum_gradient_converge():
     assert curl[1] < curl[0] / 3 and curl[2] < curl[1] / 3 and curl[2] < 5e-5
 
 
+def _field_line_transform(s):
+    """iota from linearised field lines over one period: grad B, B0 and arc length only (sG = 1).
+
+    The one-period map of transverse displacements is conjugate to a rotation by
+    2 pi iota / nfp. Its trace and orientation give that angle modulo 2 pi, and the lifted angle
+    of one displacement, always within pi of it, gives the multiple.
+    """
+
+    fine = lambda f: np.fft.irfft(np.fft.rfft(f, axis=0), 4 * len(f), axis=0) * 4  # noqa: E731
+    gradient = np.swapaxes(s.grad_B_axis_cylindrical, 1, 2)
+    matrix = gradient * np.asarray(s.d_l_d_phi / s.B0)[:, None, None]
+    matrix = fine(matrix) + np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 0]])  # rotating e_R, e_phi
+    # Transverse frame from e_R: it does not link the axis, so angles in it count iota.
+    tangent = fine(np.asarray(s.geometry.tangent_cylindrical))
+    first = np.array([1, 0, 0]) - tangent[:, :1] * tangent
+    first /= np.linalg.norm(first, axis=1)[:, None]
+    frame = np.stack((first, np.cross(tangent, first)), axis=1)
+    h = 4 * np.pi / s.nfp / len(matrix)  # fourth-order Runge-Kutta over pairs of nodes
+    x, angles = frame[0].T, [0.0]
+    for i in range(0, len(matrix), 2):
+        a, b, c = matrix[i], matrix[i + 1], matrix[(i + 2) % len(matrix)]
+        k1 = a @ x
+        k2 = b @ (x + h / 2 * k1)
+        k3 = b @ (x + h / 2 * k2)
+        x = x + h / 6 * (k1 + 2 * k2 + 2 * k3 + c @ (x + h * k3))
+        period_map = frame[(i + 2) % len(matrix)] @ x
+        angles.append(np.arctan2(period_map[1, 0], period_map[0, 0]))
+    np.testing.assert_allclose(np.linalg.det(period_map), 1, atol=1e-3)
+    angle = np.sign(period_map[1, 0]) * np.arccos(np.trace(period_map) / 2)
+    turns = np.rint((np.unwrap(angles)[-1] - angle) / (2 * np.pi))
+    return s.nfp * (angle / (2 * np.pi) + turns)
+
+
+@pytest.mark.parametrize("omn_method", ["buffer", "non-zone"])
+@pytest.mark.parametrize(
+    "nfp,rc2,zs2,d_bar", [(2, 0.05, 0.1, 0.3), (2, 0.05, -0.2, 0.5), (3, 0.02, 0.05, 0.4)]
+)
+def test_several_field_periods(omn_method, nfp, rc2, zs2, d_bar):
+    """iota equals the field-line rotation, and |B| is omnigenous in each of the nfp wells."""
+
+    s = qsc.Qic(
+        rc=[1.0, 0.0, rc2, 0.0],
+        zs=[0.0, 0.0, zs2, 0.0],
+        nfp=nfp,
+        B0_vals=[1.0, 0.1],
+        d_svals=[0.0, 0.1],
+        d_over_curvature=d_bar,
+        omn_method=omn_method,
+        delta=0.3,
+        nphi=201,
+    )
+    tolerance = 1e-6 if omn_method == "buffer" else 5e-5
+    np.testing.assert_allclose(s.iota, _field_line_transform(s), atol=tolerance)
+    # |B| - B0 = r B0 d cos(theta0 - phase) on a field line; d is odd about the minimum y = 0.
+    y = np.asarray(s.varphi) - np.pi / nfp
+    phase = np.unwrap(np.arctan2(s.X1s_untwisted, s.X1c_untwisted)) - s.iota * s.varphi
+    if omn_method == "buffer":
+        inside = np.abs(y) < np.pi / nfp - 0.3
+        np.testing.assert_allclose(phase[inside], phase[100], atol=1e-11)
+    else:
+        departure = -s.iotaN * np.pi / nfp * (nfp * y / np.pi) ** 3
+        np.testing.assert_allclose(phase - departure, (phase - departure)[100], atol=1e-11)
+
+
 def _iota(x, case):
     names = dict(rc=x[:7], zs=x[7:20], B0_vals=x[20:22], d_svals=x[22:26])
     scalars = dict(d_over_curvature=x[26], delta=x[27], sigma0=x[28], I2=x[29])
