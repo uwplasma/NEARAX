@@ -16,7 +16,6 @@ DELTA = 0.2 * np.pi
 NPHI = 151
 RADIUS = 0.02
 NTHETA = 64
-LEVELS = np.linspace(0.91, 1.09, 13)
 SAVE_OUTPUT = True
 SHOW_FIGURE = False
 OUTPUT = Path("examples/output/16_first_order_qi.png")
@@ -33,7 +32,9 @@ strength = np.asarray(surface_field_strength(solution, radius=RADIUS, ntheta=NTH
 varphi = np.asarray(solution.varphi)
 theta = np.linspace(0, 2 * np.pi, NTHETA + 1)
 figure, ax = plt.subplots(figsize=(6.0, 4.2))
-contours = ax.contour(varphi, theta, np.vstack((strength, strength[:1])), levels=LEVELS)
+contours = ax.contour(
+    varphi, theta, np.vstack((strength, strength[:1])), levels=np.linspace(0.91, 1.09, 13)
+)
 figure.colorbar(contours, ax=ax, label="|B| [T]")
 ax.plot(varphi, 0.5 + float(solution.iota) * varphi, "k--")
 for edge in (DELTA, 2 * np.pi - DELTA):
