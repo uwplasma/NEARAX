@@ -53,7 +53,8 @@ second-order name raises `AttributeError`; nothing is returned stale or half-ini
 
 ## Checking a result
 
-A solve never raises on numerical failure. Check
+`solve` and `Qsc` never raise on numerical failure ({func}`~pyqsc_jax.Qic` does, see
+{doc}`../theory/first_order`). Check
 
 ```python
 assert solution.root_report.converged                 # sigma equation

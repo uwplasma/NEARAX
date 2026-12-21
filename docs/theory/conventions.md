@@ -62,18 +62,17 @@ respect to $\varphi$ use the Fourier collocation matrix $D_\phi$ of Weideman and
 
 ### Signed frame for quasi-isodynamic axes
 
-The internal geometry calculation for quasi-isodynamic (QI) axes assumes simple
-curvature zeros at the start and midpoint of a field period. For a stellarator-symmetric axis,
-the acceleration at either point is radial and equals $R'' - R$, with derivatives
-taken in cylindrical angle. The internal axis constructor sets this to zero at
-both points by solving
+{func}`pyqsc_jax.Qic` assumes simple curvature zeros at the start and midpoint of a field
+period. For a stellarator-symmetric axis, the acceleration at either point is radial and
+equals $R'' - R$, with derivatives taken in cylindrical angle. It is set to zero at both
+points by solving
 
 $$
 \sum_{m\ \mathrm{even}} [1+(m n_\mathrm{fp})^2]R_{cm} =
 \sum_{m\ \mathrm{odd}} [1+(m n_\mathrm{fp})^2]R_{cm} = 0.
 $$
 
-The caller selects one positive mode of each parity to determine from the
+`inflection_modes` selects one positive mode of each parity to determine from the
 other coefficients. The mean radius stays fixed. These two linear conditions
 do not exclude additional zeros or guarantee that the zeros are simple.
 An odd grid shifted by one third of a cell
@@ -86,7 +85,6 @@ and integrates $d\varphi/d\phi-1$ spectrally. Interpolating the periodic offset
 back to $\phi=0$ fixes its integration constant. The angle and slope return NaN
 if any final field sample is nonpositive or the next update after 20 steps
 changes the angle by at least 100 machine epsilons in radians.
-This geometry is internal. The public solver still requires constant $B_0$.
 
 ## Signs, helicity and the helical angle
 

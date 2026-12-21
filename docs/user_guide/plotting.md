@@ -8,7 +8,7 @@ function is called and never changes global Matplotlib settings. Every function 
 |---|---|
 | `plot_axis(solution_or_axis)` | the full-torus axis in 3-D |
 | `surface_coordinates(solution, radius, ntheta)` | full-torus Cartesian surface arrays (no plotting) |
-| `surface_field_strength(solution, radius, ntheta)` | near-axis \|B\| on the same grid: $B_0(1 + r\bar\eta\cos\vartheta)$, plus $r^2(B_{20} + B_{2c}\cos 2\vartheta + B_{2s}\sin 2\vartheta)$ for r2/r3 (no $r^3$ term) |
+| `surface_field_strength(solution, radius, ntheta)` | near-axis \|B\| on the same grid: $B_0[1 + r\kappa(X_{1c}\cos\vartheta + X_{1s}\sin\vartheta)]$, that is $B_0(1 + r\bar\eta\cos\vartheta)$ in quasisymmetry, plus $r^2(B_{20} + B_{2c}\cos 2\vartheta + B_{2s}\sin 2\vartheta)$ for r2/r3 (no $r^3$ term) |
 | `surface_normal_field_error(solution, field, radius, ntheta)` | $B\cdot n/|B|$ of an external field on the same grid, with the outward normal of the sampled surface |
 | `plot_surface_3d(solution, radius, ntheta, color_by="B", field=None)` | the surface at `radius` and the axis, with equal x, y, z scales, coloured by near-axis \|B\| (default), by height (`"height"`) or by $\log_{10}(|B\cdot n|/|B|)$ of `field` (`"Bn"`) |
 | `plot_b20(solution)` | $B_{20} - \langle B_{20}\rangle$ against Boozer angle |

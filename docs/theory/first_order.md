@@ -105,6 +105,50 @@ $$
 is the gradient scale length {cite}`landreman2021figures`. In vacuum the tensor is
 symmetric and trace-free to spectral accuracy.
 
+## Quasi-isodynamic fields
+
+{func}`pyqsc_jax.Qic` solves the same equation for a field whose strength on the axis varies,
+$B_0(\varphi)$, with contours that close poloidally {cite}`plunk2019direct`:
+
+$$
+B = B_0(\varphi)\left[1 + r\,d(\varphi)\cos(\vartheta - \alpha(\varphi))\right],\qquad
+\alpha = \iota_N\,a(\varphi) + \pi\left(\tfrac12 - s_Gs_\psi h\right),
+$$
+
+where $\vartheta$ is the helical angle and $h$ the helicity of the signed axis normal
+({doc}`conventions`). With $\bar d = d/\kappa$, $\bar B = B_{0,0}$ the mean of
+$B_0(\varphi)$ and $w = 1 - a'$,
+
+$$
+\frac{d\sigma}{d\varphi}
++ \iota_N w\left[\frac{B_0^2}{\bar B^2}\bar d^4 + 1 + \sigma^2\right]
+- 2\,\frac{B_0}{\bar B}\bar d^2\left(\frac{I_2}{\bar B} - s_\psi\tau\right)
+  \frac{G_0}{B_0} = 0 .
+$$
+
+Constant $B_0$, $d = \bar\eta$ and $\alpha = 0$ (so $w = 1$) give the quasisymmetric equation, and
+both cases use the same residual and Newton solve. The shape is the ellipse
+$X = \bar d$, $Y_s = s_Gs_\psi\bar B/(B_0\bar d)$, $Y_c = Y_s\sigma$ rotated by $\alpha$, so that
+$X_{1c}Y_{1s} - X_{1s}Y_{1c} = s_Gs_\psi\bar B/B_0$.
+
+Omnigenity asks for $a = y \equiv \varphi - \pi/n_\mathrm{fp}$, which is not periodic. With
+$x = n_\mathrm{fp}\,y/\pi$, the two published ways of closing it are
+
+* `omn_method="non-zone"` {cite}`camachomata2022direct`:
+  $a = y - (\pi/n_\mathrm{fp})\,x^{2k+1}$, a small departure at every $\varphi$;
+* `omn_method="buffer"` {cite}`plunk2019direct`: $a = y$ except within `delta` of the field
+  maximum, where $a = y - \mathrm{sign}(y)(\pi/n_\mathrm{fp})(1 - 2u + 2u^3 - u^4)$ and $u$ is the
+  distance from the maximum divided by `delta`.
+
+The grid is shifted off the curvature zeros, so $\sigma(0) = \sigma_0$ is imposed on the
+trigonometric interpolant. Both labels have a jump in a high derivative at the maximum or at
+the buffer edges, so convergence in $n_\phi$ is algebraic: repeat the solve on a finer grid.
+The axis must be stellarator symmetric with simple curvature zeros and an integer helicity,
+and $d/\kappa$ must keep one sign. A violated condition or a failed solve raises
+`ValueError`; inside `jit`, `grad` or `vmap`, where nothing can be raised, $\iota$, $\sigma$ and
+their derivatives are NaN. Second order and VMEC export are not available for these fields.
+See {doc}`../examples/16_first_order_qi`.
+
 ## Reference values
 
 For the QA axis $R = 1 + 0.045\cos3\phi$, $Z = -0.045\sin3\phi$, $\bar\eta = -0.9$,

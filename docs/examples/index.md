@@ -20,6 +20,7 @@ Each page runs one script from `examples/`. The figures are produced by
 | {doc}`13_vmec_export` | VMEC export |
 | {doc}`14_vmex_radial_profiles` | VMEX radial profiles |
 | {doc}`15_surface_coloring` | Surface colouring by \|B\| and by an error field |
+| {doc}`16_first_order_qi` | First-order quasi-isodynamic field |
 
 ```{toctree}
 :hidden:
@@ -39,4 +40,5 @@ Each page runs one script from `examples/`. The figures are produced by
 13_vmec_export
 14_vmex_radial_profiles
 15_surface_coloring
+16_first_order_qi
 ```
