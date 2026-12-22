@@ -296,6 +296,8 @@ def fake_vmex(monkeypatch):
 
 
 def make_problem(solution=None, **kwargs):
+    """Build a small problem; an option given as None is left out, so its default applies."""
+
     options = {
         "r": 0.02,
         "ntheta": 8,
@@ -309,7 +311,8 @@ def make_problem(solution=None, **kwargs):
         **kwargs,
     }
     return qsc.to_vmex_problem(
-        solution if solution is not None else qa_solution(nphi=15), **options
+        solution if solution is not None else qa_solution(nphi=15),
+        **{name: value for name, value in options.items() if value is not None},
     )
 
 
@@ -327,6 +330,12 @@ def test_vmex_problem_builds_in_memory_and_exposes_quantities(fake_vmex):
     assert quantities.s.shape == quantities.iota.shape == (7,)
     np.testing.assert_allclose(quantities.iota, -quantities.iota_vmec)
     assert quantities.quasisymmetry.shape == (2,)
+
+    # Quasisymmetry is measured by default, except for a quasi-isodynamic solution.
+    assert make_problem(qs_surfaces=None).qs_surfaces == (0.25, 0.5, 0.75, 1.0)
+    axis, field = dict(rc=[1.0, 0.0, -0.2], zs=[0.0, 0.0, 0.35]), dict(B0_vals=[1.0, 0.1])
+    qi = qsc.Qic(**axis, **field, d_svals=[0.0, 1.08, 0.26, 0.46], omn_method="buffer", nphi=51)
+    assert make_problem(qi, qs_surfaces=None).qs_surfaces == ()
 
     asymmetric = make_problem(qa_solution(nphi=15, asymmetric=True), qs_surfaces=())
     assert asymmetric.input.lasym
