@@ -175,6 +175,8 @@ class QiInputs:
     sG: int = field(metadata={"static": True})
     spsi: int = field(metadata={"static": True})
     order: ClassVar[int] = 1
+    p2: ClassVar[float] = 0.0
+    B2s: ClassVar[float] = 0.0
 
     def __post_init__(self) -> None:
         if self.sG not in (-1, 1) or self.spsi not in (-1, 1):

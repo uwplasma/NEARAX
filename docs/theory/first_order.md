@@ -149,8 +149,8 @@ grid for gradient quantities.
 The axis must be stellarator symmetric with simple curvature zeros and an integer helicity,
 and $d/\kappa$ must keep one sign. A violated condition or a failed solve raises
 `ValueError`; inside `jit`, `grad` or `vmap`, where nothing can be raised, $\iota$, $\sigma$ and
-their derivatives are NaN. Second order and VMEC export are not available for these fields.
-See {doc}`../examples/16_first_order_qi`.
+their derivatives are NaN. Second order is not available for these fields. See {doc}`vmec` for
+their boundaries and {doc}`../examples/16_first_order_qi`.
 
 ## Reference values
 
