@@ -66,7 +66,9 @@ class VmecInputParameters:
     """Numerical controls written to a VMEC ``&INDATA`` namelist.
 
     Keep the last ``ftol_array`` entry near 1e-16: with looser tolerances the transform of a thin
-    boundary is not converged and does not approach the near-axis value as ``r**2``.
+    boundary is not converged and does not approach the near-axis value as ``r**2``. For a
+    quasisymmetric case at r = 0.01, 1e-12 changes the transform by 1.4 % but takes a tenth of
+    the time, so pass a looser ``ftol_array`` when that is enough.
     """
 
     delt: float = 0.9
@@ -431,7 +433,7 @@ def to_vmec(
     ``mpol`` is the highest poloidal index written, so the namelist has ``MPOL = mpol + 1``:
     VMEC retains ``m < MPOL``. (pyQSC writes ``MPOL = mpol`` and so drops its ``m = mpol`` row.)
     Compare an equilibrium with the near-axis solution only at force residuals near 1e-16, the
-    default of :class:`VmecInputParameters`.
+    default of :class:`VmecInputParameters`; ``parameters`` accepts looser, faster values.
     """
 
     radius = float(r)
@@ -545,9 +547,8 @@ VMEX_VALIDATED_COMMIT = "2a40d7566be083070ea3ea534fa5d1fc44ad733a"
 class VmexRadialQuantities:
     """Differentiable radial and scalar quantities from a converged VMEX state.
 
-    ``iota_vmec`` retains VMEC's native sign convention. ``iota`` uses the
-    pyQSC_JAX toroidal-angle convention, which is the negative of VMEC's for
-    boundaries produced by :func:`pyqsc_jax.vmec_boundary`.
+    ``iota_vmec`` has VMEC's sign, for left-handed flux coordinates. ``iota`` has the
+    sign of the near-axis solution, ``-sG * spsi * iota_vmec``.
     """
 
     s: jax.Array
@@ -581,6 +582,7 @@ class VmexProblem:
     qs_surfaces: tuple[float, ...]
     helicity_m: int
     helicity_n: int
+    handedness: int  # sG * spsi of the solution, the sign of its Boozer Jacobian
     ntheta: int
     mpol: int
     ntor: int
@@ -792,8 +794,10 @@ def to_vmex_problem(
     ns, tolerances, iteration_limits = _validated_radial_controls(
         ns_array, ftol_array, ftol=ftol, max_iterations=max_iterations
     )
+    handedness = solution.inputs.sG * solution.inputs.spsi
     if helicity_n is None:
-        helicity_n = -int(np.asarray(solution.helicity))
+        # |B| depends on theta + helicity nfp phi here, and theta changes sign as iota does.
+        helicity_n = handedness * int(np.asarray(solution.helicity))
     _require(_is_integer(helicity_m), "helicity_m must be an integer.")
     _require(_is_integer(helicity_n), "helicity_n must be an integer.")
     _require(
@@ -871,6 +875,7 @@ def to_vmex_problem(
         qs_surfaces=surfaces,
         helicity_m=helicity_m,
         helicity_n=helicity_n,
+        handedness=handedness,
         ntheta=ntheta,
         mpol=mpol,
         ntor=ntor,
@@ -903,7 +908,7 @@ def _radial_quantities(problem: VmexProblem, vmex_solution: Any) -> VmexRadialQu
         quasisymmetry = jnp.zeros((0,), dtype=iota_vmec.dtype)
     return VmexRadialQuantities(
         s=s,
-        iota=-iota_vmec,
+        iota=-problem.handedness * iota_vmec,
         iota_vmec=iota_vmec,
         qs_surfaces=surfaces,
         quasisymmetry=quasisymmetry,

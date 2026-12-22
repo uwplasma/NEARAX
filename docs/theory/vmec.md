@@ -63,10 +63,13 @@ $m < \mathrm{MPOL}$, so the file has `MPOL = mpol + 1`. pyQSC writes `MPOL = mpo
 then silently drops its $m = \mathrm{mpol}$ row. The same convention holds for
 {func}`~pyqsc_jax.to_vmex_problem`.
 
-**Sign of the toroidal angle.** The axis sine coefficients are negated because VMEC's
-toroidal angle runs opposite to the one used here; VMEC therefore reports $\iota$ with the
-opposite sign. `VmexRadialQuantities.iota` is converted back to the pyQSC_JAX sign and
-`iota_vmec` keeps VMEC's.
+**Sign of $\iota$.** Both codes use the same toroidal angle; the axis sine coefficients are
+negated because VMEC's series use $\sin(m\theta - nN_{fp}\phi)$. The poloidal angles differ:
+VMEC's flux coordinates are left-handed (`signgs = -1`), while the Boozer coordinates here
+have the handedness $s_G s_\psi$. Hence $\iota = -s_G s_\psi\,\iota_\mathrm{VMEC}$.
+`VmexRadialQuantities.iota` has the sign of the near-axis solution and `iota_vmec` keeps
+VMEC's. The toroidal mode number $(\iota - \iota_N)/N_{fp}$ of the field strength changes sign
+in the same way, which gives the default `helicity_n` of {func}`~pyqsc_jax.to_vmex_problem`.
 
 ## Quasi-isodynamic boundaries
 

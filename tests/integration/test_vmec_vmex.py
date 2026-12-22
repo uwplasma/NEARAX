@@ -193,6 +193,22 @@ def test_vmex_vacuum_profiles_and_implicit_gradient():
 @pytest.mark.integration
 @pytest.mark.slow
 @pytest.mark.skipif(not RUN_VMEX, reason="Set PYQSC_RUN_VMEX=1 for live VMEX tests.")
+def test_vmex_quasihelical_residual_selects_the_default_helicity():
+    """Live VMEX, four-period QH: the residual is small for the default helicity only."""
+
+    solution = qsc.Qsc(rc=[1.0, 0.265], zs=[0.0, -0.21], nfp=4, etabar=-2.25, nphi=41)
+    controls = dict(r=0.03, ntheta=16, mpol=4, ntor=8, ns_array=(11,), ftol=1e-11)
+    problem = qsc.to_vmex_problem(solution, **controls, max_iterations=5000, qs_surfaces=(0.5,))
+    default = problem.quantities()
+    opposite = replace(problem, helicity_n=-problem.helicity_n).quantities()
+    np.testing.assert_allclose(default.iota[0], solution.iota, rtol=0.05)
+    assert float(default.quasisymmetry[0]) < 0.01  # 0.0041; 0.085 with the opposite sign
+    assert float(opposite.quasisymmetry[0]) > 0.05
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+@pytest.mark.skipif(not RUN_VMEX, reason="Set PYQSC_RUN_VMEX=1 for live VMEX tests.")
 def test_vmex_finite_beta_profiles():
     """Live VMEX, finite beta: positive thermal energy and nonzero pressure-scale adjoint."""
 

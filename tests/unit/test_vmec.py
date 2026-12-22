@@ -333,6 +333,34 @@ def test_vmex_problem_builds_in_memory_and_exposes_quantities(fake_vmex):
     assert asymmetric.quantities().quasisymmetry.shape == (0,)
 
 
+@pytest.mark.parametrize("sG", (1, -1))
+@pytest.mark.parametrize("spsi", (1, -1))
+def test_vmex_signs_follow_the_handedness_of_the_solution(fake_vmex, sG, spsi):
+    """All four sign pairs give one surface, traced backwards in theta if sG spsi = -1.
+
+    VMEC's angle is left-handed for all of them. |B| depends on theta - (iota - iotaN) phi, so
+    iota and iota - iotaN change sign alike.
+    """
+
+    kwargs = dict(rc=[1.0, 0.265], zs=[0.0, -0.21], nfp=4, etabar=-2.25, nphi=31)
+    solution = qsc.Qsc(**kwargs, sG=sG, spsi=spsi)
+    problem = make_problem(solution)
+    quantities = problem.quantities()
+    np.testing.assert_allclose(quantities.iota, -sG * spsi * quantities.iota_vmec)
+    # Reversing theta maps the (m, n) coefficient to (m, -n) and changes the sign of the sines.
+    reference, step = make_problem(qsc.Qsc(**kwargs)).boundary, sG * spsi
+    for actual, expected, sign in (
+        (problem.boundary.RBC, reference.RBC, 1),
+        (problem.boundary.ZBS, reference.ZBS, step),
+    ):
+        np.testing.assert_allclose(actual[:, 0], expected[:, 0], atol=1e-12)
+        np.testing.assert_allclose(actual[:, 1:], sign * expected[::step, 1:], atol=1e-12)
+    assert solution.helicity != 0
+    np.testing.assert_allclose(
+        4 * problem.helicity_n, -sG * spsi * (solution.iota - solution.iotaN), rtol=1e-12
+    )
+
+
 def test_vmex_parameter_remap_is_traceable(fake_vmex):
     """parameters_for() is differentiable in etabar for a finite-beta configuration."""
 
