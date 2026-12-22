@@ -1,6 +1,6 @@
 """Published configurations and classical closed-form limits.
 
-- Landreman, Sengupta & Plunk, J. Plasma Phys. 85, 905850103 (2019), section 5.1 (O(r) QA).
+- Landreman, Sengupta & Plunk, J. Plasma Phys. 85, 905850103 (2019), sections 5.1-5.3 (O(r)).
 - Landreman & Sengupta, J. Plasma Phys. 85, 815850601 (2019), sections 5.1, 5.2, 5.5 (O(r^2)).
   Reference scalars are pyQSC's reproduction of those configurations (commit cd75359).
 - Thin circular current ring (Shafranov): the local-induction field carries log(8 R / a).
@@ -19,6 +19,7 @@ import pyqsc_jax as qsc
 import pyqsc_jax.plasma as qp
 from fixtures import solve_configuration
 from pyqsc_jax.plasma import _transverse_plasma_hessian
+from pyqsc_jax.vmec import uniform_cylindrical_surface
 
 SECOND_ORDER = {
     "qa": {
@@ -53,6 +54,23 @@ def test_landreman_sengupta_plunk_2019_first_order_qa():
 
     solution = solve_configuration("r1_qa", nphi=31, order="r1")
     np.testing.assert_allclose(solution.iota, 0.41830690943386617, rtol=2e-13)
+
+
+@pytest.mark.parametrize(
+    ("section", "iota", "elongation"),
+    [("5.1", 0.418, 2.40), ("5.2", 1.93, 2.52), ("5.3", 0.311, 3.29)],
+)
+def test_landreman_sengupta_plunk_2019_printed_iota_and_elongation(section, iota, elongation):
+    """LSP 2019 sec. 5.1-5.3 (QA, QH, no stellarator symmetry): iota and the largest elongation in
+    a plane of constant cylindrical angle, to the last printed digit."""
+
+    solution = qsc.Qsc.from_paper(f"r1 section {section}", nphi=201)
+    R, Z, _, _ = uniform_cylindrical_surface(solution, 1e-5, ntheta=8)
+    # An ellipse has only m = 1; its semi-axes are the singular values of the cosine and sine rows.
+    harmonic = np.fft.fft(np.stack([R, Z]), axis=1)[:, 1]
+    axes = np.linalg.svd(np.stack([harmonic.real, harmonic.imag]).T, compute_uv=False)
+    np.testing.assert_allclose(solution.iota, iota, rtol=0, atol=5e-3 if iota > 1 else 5e-4)
+    np.testing.assert_allclose((axes[:, 0] / axes[:, 1]).max(), elongation, rtol=0, atol=5e-3)
 
 
 @pytest.mark.parametrize("name", ["qa", "qh", "finite_pressure_current"])
