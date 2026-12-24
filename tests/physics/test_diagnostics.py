@@ -274,7 +274,13 @@ def test_flat_B2c_response_preserves_input_gradient(monkeypatch):
 
     seed = solve_configuration("qa", nphi=15)
     monkeypatch.setattr(
-        diagnostics, "_affine_B20", lambda sol: (sol.B20, jnp.full_like(sol.B20, sol.inputs.B2c))
+        diagnostics,
+        "_affine_B20",
+        lambda sol: (
+            sol.B20,
+            jnp.full_like(sol.B20, sol.inputs.B2c),
+            lambda b2c: replace(sol, inputs=replace(sol.inputs, B2c=b2c)),
+        ),
     )
 
     def optima(x):

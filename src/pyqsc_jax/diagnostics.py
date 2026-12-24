@@ -7,14 +7,23 @@ elimination of the affine ``B2c`` input.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from collections.abc import Callable
+from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
 
 from pyqsc_jax.geometry import cylindrical_vector_to_cartesian
 from pyqsc_jax.models import FieldJet, MercierDiagnostics, NearAxisSolution, SingularityDiagnostics
-from pyqsc_jax.second_order import MU0, solve_second_order
+from pyqsc_jax.second_order import MU0, _safe_sqrt, _solve_affine_B20_pair
+
+
+def _safe_complex_abs(value: jax.Array) -> jax.Array:
+    """Complex magnitude with finite zero derivative at ``0 + 0j``."""
+
+    is_zero = (jnp.real(value) == 0) & (jnp.imag(value) == 0)
+    safe_value = jnp.where(is_zero, jnp.asarray(1.0, dtype=value.dtype), value)
+    return jnp.where(is_zero, 0.0, jnp.abs(safe_value))
 
 
 def _differentiate_cylindrical_vector(vector: jax.Array, solution: NearAxisSolution) -> jax.Array:
@@ -196,7 +205,7 @@ def total_field_jet(solution: NearAxisSolution) -> FieldJet:
     hessian_frenet = jnp.transpose(field_first_frenet, (0, 2, 3, 1))
 
     norm_squared = jnp.sum(hessian**2, axis=(1, 2, 3))
-    inverse_scale_vs_varphi = jnp.sqrt(jnp.sqrt(norm_squared) / (4 * inputs.B0))
+    inverse_scale_vs_varphi = _safe_sqrt(_safe_sqrt(norm_squared) / (4 * inputs.B0))
     coordinate_determinant = jnp.linalg.det(coordinate_jacobian)
     divergence = jnp.trace(gradient, axis1=1, axis2=2)
     divergence_gradient = jnp.einsum("niik->nk", hessian)
@@ -391,7 +400,7 @@ def singularity_diagnostics(
     quadratic_prime = 2 * g2s * cosine_2 - 2 * g2c * sine_2
     residual_0 = g0 + radius * linear + radius**2 * quadratic
     residual_1 = radius * linear_prime + radius**2 * quadratic_prime
-    residual_norm = jnp.sqrt(residual_0**2 + residual_1**2)
+    residual_norm = _safe_sqrt(residual_0**2 + residual_1**2)
     valid = finite_seed & jnp.isfinite(radius) & jnp.isfinite(residual_norm)
     radius = jnp.where(valid, radius, jnp.inf)
     residual_norm = jnp.where(valid, residual_norm, jnp.inf)
@@ -535,10 +544,17 @@ def b20_diagnostics(
     weighted_mean = jnp.sum(weights * B20) / weight_sum
     anomaly = B20 - weighted_mean
     normalized = anomaly / B0
-    weighted_l2 = jnp.sqrt(jnp.sum(weights * normalized**2) / weight_sum)
-    smooth_maximum = (
-        jnp.sum(weights * jnp.abs(normalized) ** smooth_maximum_power) / weight_sum
-    ) ** (1 / smooth_maximum_power)
+    weighted_l2 = _safe_sqrt(jnp.sum(weights * normalized**2) / weight_sum)
+    scale = jax.lax.stop_gradient(jnp.max(jnp.abs(normalized)))
+    zero_scale = scale == 0
+    safe_scale = jnp.where(zero_scale, 1.0, scale)
+    scaled_mean_p = (
+        jnp.sum(weights * (jnp.abs(normalized) / safe_scale) ** smooth_maximum_power) / weight_sum
+    )
+    safe_scaled_mean_p = jnp.where(zero_scale, 1.0, scaled_mean_p)
+    smooth_maximum = jnp.where(
+        zero_scale, 0.0, safe_scale * safe_scaled_mean_p ** (1 / smooth_maximum_power)
+    )
     grid_maximum = jnp.max(jnp.abs(normalized))
     peak_to_peak = (jnp.max(B20) - jnp.min(B20)) / B0
 
@@ -546,14 +562,25 @@ def b20_diagnostics(
     modes = jnp.arange(1, maximum_mode + 1)
     phase = jnp.exp(-1j * modes[:, None] * solution.inputs.axis.nfp * solution.varphi[None, :])
     coefficients = jnp.sum(weights[None, :] * anomaly[None, :] * phase, axis=1) / weight_sum
-    coefficient_power = jnp.abs(coefficients / B0) ** 2
-    nonzero_fourier_norm = jnp.sqrt(2 * jnp.sum(coefficient_power))
-    nonzero_fourier_l1 = 2 * jnp.sum(jnp.abs(coefficients / B0))
-    tail_start = maximum_mode * 3 // 4
-    tiny = jnp.finfo(B20.dtype).tiny
-    fourier_tail_ratio = jnp.sqrt(
-        jnp.sum(coefficient_power[tail_start:]) / jnp.maximum(jnp.sum(coefficient_power), tiny)
+    normalized_coefficients = coefficients / B0
+    coefficient_power = (
+        jnp.real(normalized_coefficients) ** 2 + jnp.imag(normalized_coefficients) ** 2
     )
+    total_power = jnp.sum(coefficient_power)
+    nonzero_fourier_norm = _safe_sqrt(2 * total_power)
+    nonzero_fourier_l1 = 2 * jnp.sum(_safe_complex_abs(normalized_coefficients))
+    tail_start = maximum_mode * 3 // 4
+    tail_power = jnp.sum(coefficient_power[tail_start:])
+    scale_power = jax.lax.stop_gradient(total_power)
+    zero_tail = (
+        ((scale_power == 0) | (tail_power == 0))
+        & jnp.isfinite(total_power)
+        & jnp.isfinite(tail_power)
+    )
+    safe_scale_power = jnp.where(zero_tail, 1.0, scale_power)
+    normalized_total = jnp.where(zero_tail, 1.0, total_power / safe_scale_power)
+    normalized_tail = jnp.where(zero_tail, 1.0, tail_power / safe_scale_power)
+    fourier_tail_ratio = jnp.where(zero_tail, 0.0, jnp.sqrt(normalized_tail / normalized_total))
     return B20Diagnostics(
         weighted_mean=weighted_mean,
         anomaly=anomaly,
@@ -570,37 +597,18 @@ def b20_diagnostics(
     )
 
 
-def _first_order_with_B2c(solution: NearAxisSolution, B2c: jax.Array) -> NearAxisSolution:
-    inputs = replace(solution.inputs, B2c=B2c)
-    return replace(
-        solution,
-        inputs=inputs,
-        second_order=None,
-        mercier=None,
-        field_jet=None,
-        singularity=None,
-        third_order=None,
-    )
-
-
-def _affine_B20(solution: NearAxisSolution) -> tuple[jax.Array, jax.Array]:
+def _affine_B20(
+    solution: NearAxisSolution,
+) -> tuple[jax.Array, jax.Array, Callable[[jax.Array], NearAxisSolution]]:
     if solution.second_order is None:
         raise ValueError("A second-order solution is required to eliminate B2c.")
-    zero = solve_second_order(
-        _first_order_with_B2c(solution, jnp.zeros_like(solution.inputs.B2c)),
-        attach_diagnostics=False,
-    )
-    one = solve_second_order(
-        _first_order_with_B2c(solution, jnp.ones_like(solution.inputs.B2c)),
-        attach_diagnostics=False,
-    )
-    return zero.B20, one.B20 - zero.B20
+    return _solve_affine_B20_pair(solution)
 
 
 def _B2c_fit(solution: NearAxisSolution, degeneracy_tolerance: float):
     if degeneracy_tolerance < 0:
         raise ValueError("degeneracy_tolerance must be nonnegative.")
-    intercept, response = _affine_B20(solution)
+    intercept, response, reconstruct = _affine_B20(solution)
     weights = solution.geometry.d_l_d_phi
     weight_sum = jnp.sum(weights)
     projected_intercept = intercept - jnp.sum(weights * intercept) / weight_sum
@@ -611,7 +619,7 @@ def _B2c_fit(solution: NearAxisSolution, degeneracy_tolerance: float):
     # The inactive quotient must also be finite for reverse-mode AD.
     safe_denominator = jnp.where(degenerate, 1.0, denominator)
     optimum = jnp.where(degenerate, solution.inputs.B2c, -numerator / safe_denominator)
-    return optimum, intercept, response, denominator, degenerate
+    return optimum, intercept, response, denominator, degenerate, reconstruct
 
 
 def optimal_B2c_value(
@@ -630,8 +638,10 @@ def optimize_B2c(
 ) -> B2cOptimizationResult:
     """Eliminate B2c analytically and return the fully recomputed solution."""
 
-    optimum, intercept, response, denominator, degenerate = _B2c_fit(solution, degeneracy_tolerance)
-    optimal = solve_second_order(_first_order_with_B2c(solution, optimum))
+    optimum, intercept, response, denominator, degenerate, reconstruct = _B2c_fit(
+        solution, degeneracy_tolerance
+    )
+    optimal = reconstruct(optimum)
     if solution.inputs.order == 3:
         from pyqsc_jax.third_order import solve_third_order
 

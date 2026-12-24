@@ -283,13 +283,14 @@ def implicit_dense_linear_solve(
 ) -> tuple[jax.Array, LinearSolveReport]:
     """Solve a dense system with implicit JVP/VJP rules and diagnostics.
 
-    One LU factorization serves the primal solve, the transposed (adjoint)
-    solve of reverse mode, and the 1-norm condition estimate used for
+    Accepts a 1-D ``(n,)`` or 2-D ``(n, k)`` ``right_hand_side``. One LU
+    factorization serves the primal solve, the transposed (adjoint) solve of
+    reverse mode, and the 1-norm condition estimate used for
     ``well_conditioned``; the exact 2-norm condition number (an SVD) is
     computed only with ``exact_condition_number=True``.
     Derivatives are attached only when the solve converged (finite solution,
-    relative residual within ``residual_tolerance``); otherwise tangents and
-    cotangents of the solution are NaN.
+    per-column relative residual within ``residual_tolerance``); otherwise
+    tangents and cotangents of the solution are NaN.
     """
 
     if residual_tolerance < 0:
@@ -301,8 +302,12 @@ def implicit_dense_linear_solve(
     right_hand_side = jnp.asarray(right_hand_side)
     if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1]:
         raise ValueError("matrix must be square.")
-    if right_hand_side.ndim != 1 or right_hand_side.shape[0] != matrix.shape[0]:
-        raise ValueError("right_hand_side must match the matrix dimension.")
+    if (
+        right_hand_side.ndim not in (1, 2)
+        or right_hand_side.shape[0] != matrix.shape[0]
+        or (right_hand_side.ndim == 2 and right_hand_side.shape[1] == 0)
+    ):
+        raise ValueError("right_hand_side must be 1-D or 2-D and match the matrix dimension.")
 
     factors = jsl.lu_factor(jax.lax.stop_gradient(matrix))
     matvec = lambda value: matrix @ value  # noqa: E731
@@ -319,11 +324,13 @@ def implicit_dense_linear_solve(
         transpose_solver=transpose_solver,
     )
     residual = matrix @ solution - right_hand_side
-    residual_norm = _infinity_norm(residual)
-    right_hand_side_norm = _infinity_norm(right_hand_side)
-    relative_residual_norm = residual_norm / jnp.maximum(
-        right_hand_side_norm, jnp.finfo(right_hand_side.dtype).tiny
+    column_residual_norms = jnp.max(jnp.abs(residual), axis=0)
+    column_rhs_norms = jnp.max(jnp.abs(right_hand_side), axis=0)
+    column_relative_residuals = column_residual_norms / jnp.maximum(
+        column_rhs_norms, jnp.finfo(right_hand_side.dtype).tiny
     )
+    residual_norm = jnp.max(column_residual_norms)
+    relative_residual_norm = jnp.max(column_relative_residuals)
     condition_estimate = _lu_condition_estimate(jax.lax.stop_gradient(matrix), factors)
     condition_number = (
         jnp.linalg.cond(jax.lax.stop_gradient(matrix)) if exact_condition_number else None
@@ -333,7 +340,7 @@ def implicit_dense_linear_solve(
         & jnp.isfinite(residual_norm)
         & jnp.isfinite(condition_estimate)
     )
-    converged = finite & (relative_residual_norm <= residual_tolerance)
+    converged = finite & jnp.all(column_relative_residuals <= residual_tolerance)
     well_conditioned = finite & (condition_estimate <= condition_limit)
     solution = _gate_tangent(solution, jax.lax.stop_gradient(converged))
     report = LinearSolveReport(
