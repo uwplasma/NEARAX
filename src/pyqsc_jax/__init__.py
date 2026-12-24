@@ -2,7 +2,9 @@
 
 All computations require 64-bit floats: enable them before importing JAX
 arrays, e.g. ``jax.config.update("jax_enable_x64", True)`` or
-``JAX_ENABLE_X64=1``. Importing this package has no global side effects.
+``JAX_ENABLE_X64=1``. On JAX before 0.12, ``solvax`` installs its CPU hang
+guards on import (``SOLVAX_DISABLE_CPU_HANG_GUARDS=1`` turns them off);
+otherwise importing has no global side effects.
 """
 
 import solvax  # noqa: F401  Install CPU hang guards before JAX traces pyQSC_JAX kernels.
