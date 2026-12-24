@@ -432,3 +432,6 @@ def test_old_package_name_gives_the_same_modules():
         old = importlib.import_module("pyqsc_jax.near_axis")
     assert old is sys.modules["nearax.near_axis"]
     assert sys.modules["pyqsc_jax"] is nax
+    for sub in ("plotting", "cli"):
+        old_sub = importlib.import_module(f"pyqsc_jax.{sub}")
+        assert old_sub is importlib.import_module(f"nearax.{sub}")
