@@ -6,9 +6,9 @@ import matplotlib
 import numpy as np
 import pytest
 
-import pyqsc_jax as qsc
+import nearax as nax
 from fixtures import solve_configuration
-from pyqsc_jax.plotting import (
+from nearax.plotting import (
     field_split_frenet_components,
     plot_axis,
     plot_b20,
@@ -47,7 +47,7 @@ def test_surface_and_field_split_plotters():
     assert x.shape == y.shape == z.shape == (12, solution.inputs.axis.nfp * 31 + 1)
     assert len(axis.collections) == 2
 
-    result = qsc.plasma_hessian_on_axis(solution, formal_radius=0.1)
+    result = nax.plasma_hessian_on_axis(solution, formal_radius=0.1)
     assert field_split_frenet_components(result, solution).shape == (3, 3, 31)
     _, axes = plot_field_split_components(result, solution)
     assert axes.shape == (3,) and all(len(item.lines) == 3 for item in axes)

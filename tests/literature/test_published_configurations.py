@@ -15,11 +15,11 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import pyqsc_jax as qsc
-import pyqsc_jax.plasma as qp
+import nearax as nax
+import nearax.plasma as qp
 from fixtures import solve_configuration
-from pyqsc_jax.plasma import _transverse_plasma_hessian
-from pyqsc_jax.vmec import uniform_cylindrical_surface
+from nearax.plasma import _transverse_plasma_hessian
+from nearax.vmec import uniform_cylindrical_surface
 
 SECOND_ORDER = {
     "qa": {
@@ -64,7 +64,7 @@ def test_landreman_sengupta_plunk_2019_printed_iota_and_elongation(section, iota
     """LSP 2019 sec. 5.1-5.3 (QA, QH, no stellarator symmetry): iota and the largest elongation in
     a plane of constant cylindrical angle, to the last printed digit."""
 
-    solution = qsc.Qsc.from_paper(f"r1 section {section}", nphi=201)
+    solution = nax.Qsc.from_paper(f"r1 section {section}", nphi=201)
     R, Z, _, _ = uniform_cylindrical_surface(solution, 1e-5, ntheta=8)
     # An ellipse has only m = 1; its semi-axes are the singular values of the cosine and sine rows.
     harmonic = np.fft.fft(np.stack([R, Z]), axis=1)[:, 1]
@@ -85,15 +85,15 @@ def test_landreman_sengupta_2019_second_order_scalars(name):
 def test_circular_axis_recovers_thin_ring_local_induction():
     """Planar circle: the regularized integral vanishes and the binormal kernel is log(8/a)."""
 
-    solution = qsc.Qsc(rc=[1.0], zs=[0.0], nfp=1, etabar=1.0, I2=0.1, nphi=31, order="r2")
+    solution = nax.Qsc(rc=[1.0], zs=[0.0], nfp=1, etabar=1.0, I2=0.1, nphi=31, order="r2")
     radius = 0.05
-    plasma = qsc.plasma_field_on_axis(solution, formal_radius=radius)
+    plasma = nax.plasma_field_on_axis(solution, formal_radius=radius)
     binormal_kernel = np.sum(
         np.asarray(plasma.matched_axis_and_core) * np.asarray(solution.geometry.binormal_cartesian),
         axis=-1,
     )
 
-    assert np.max(np.abs(qsc.regularized_axis_integral(solution))) < 1.0e-13
+    assert np.max(np.abs(nax.regularized_axis_integral(solution))) < 1.0e-13
     np.testing.assert_allclose(plasma.core_binormal_constant, 0.0)
     np.testing.assert_allclose(plasma.core_normal_constant, 0.0)
     np.testing.assert_allclose(binormal_kernel, np.log(8 / radius), rtol=2.0e-13)
@@ -117,13 +117,13 @@ def test_straight_elliptical_channel_gradient_is_closed_form():
 def test_circular_curved_channel_recovers_finite_conductor_hessian():
     """Curved circular conductor, Eq. (215): Hessian entries are -j kappa / 8 and -3 j kappa / 8."""
 
-    solution = qsc.Qsc(rc=[1.0], zs=[0.0], nfp=1, etabar=1.0, I2=0.1, nphi=31, order="r2")
+    solution = nax.Qsc(rc=[1.0], zs=[0.0], nfp=1, etabar=1.0, I2=0.1, nphi=31, order="r2")
     zeros = jnp.zeros_like(solution.X20)
     shapes = ("X20", "X2c", "X2s", "Y20", "Y2c", "Y2s", "Z20", "Z2c", "Z2s")
     circular = replace(
         solution, second_order=replace(solution.second_order, **dict.fromkeys(shapes, zeros))
     )
-    source = qsc.plasma_current_source(solution, formal_radius=0.1)
+    source = nax.plasma_current_source(solution, formal_radius=0.1)
     zero_vector = jnp.zeros_like(source.wstar2_cosine)
     curvature_only = replace(source, wstar2_cosine=zero_vector, wstar2_sine=zero_vector)
 

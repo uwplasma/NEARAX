@@ -10,10 +10,10 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import pyqsc_jax as qsc
-import pyqsc_jax.plasma as qp
+import nearax as nax
+import nearax.plasma as qp
 from fixtures import solve_configuration
-from pyqsc_jax.second_order import MU0
+from nearax.second_order import MU0
 
 
 def finite_current(*, I2=0.9, p2=-600000.0, nphi=31):
@@ -61,7 +61,7 @@ def test_current_source_obeys_ampere_and_vanishes_at_the_axis():
 
     solution = finite_current(nphi=15)
     radius = 0.07
-    source = qsc.plasma_current_source(solution, formal_radius=radius)
+    source = nax.plasma_current_source(solution, formal_radius=radius)
     np.testing.assert_allclose(
         source.enclosed_toroidal_current, np.pi * radius**2 * source.parallel_current_mu0 / MU0
     )
@@ -80,11 +80,11 @@ def test_current_source_obeys_ampere_and_vanishes_at_the_axis():
 def test_current_source_is_well_defined_at_zero_current():
     """At I2 = 0 the pressure-driven part survives; with p2 = 0 too, the source vanishes."""
 
-    source = qsc.plasma_current_source(finite_current(I2=0.0), formal_radius=0.06)
+    source = nax.plasma_current_source(finite_current(I2=0.0), formal_radius=0.06)
     np.testing.assert_allclose(source.w1, 0.0)
     assert np.max(np.abs(source.wstar2_cosine)) > 0 and np.all(np.isfinite(source.wstar2_sine))
 
-    vacuum = qsc.plasma_current_source(finite_current(I2=0.0, p2=0.0), formal_radius=0.06)
+    vacuum = nax.plasma_current_source(finite_current(I2=0.0, p2=0.0), formal_radius=0.06)
     np.testing.assert_allclose(vacuum.wstar2_cosine, 0.0, atol=1.0e-14)
     np.testing.assert_allclose(vacuum.wstar2_sine, 0.0, atol=1.0e-14)
 
@@ -96,11 +96,11 @@ def test_matching_reference_length_cancels_exactly():
     """The matched axis-plus-core kernel is independent of the arbitrary reference length."""
 
     solution = finite_current()
-    source = qsc.plasma_current_source(solution, formal_radius=0.06)
-    integral = qsc.regularized_axis_integral(solution)
+    source = nax.plasma_current_source(solution, formal_radius=0.06)
+    integral = nax.regularized_axis_integral(solution)
     first = qp.matched_plasma_field_kernel(solution, source, integral, reference_length=2.3)
     second = qp.matched_plasma_field_kernel(solution, source, integral, reference_length=7.1)
-    plasma = qsc.plasma_field_on_axis(solution, formal_radius=0.06)
+    plasma = nax.plasma_field_on_axis(solution, formal_radius=0.06)
 
     np.testing.assert_allclose(first, second, rtol=0, atol=2.0e-15)
     assert plasma.maximum_matching_scale_error < 2.0e-15
@@ -113,8 +113,8 @@ def test_field_converges_in_angular_and_toroidal_resolution():
     """Shape correction and field converge in theta; the axis integral converges in nphi."""
 
     solution = finite_current(nphi=15)
-    coarse = qsc.plasma_field_on_axis(solution, formal_radius=0.05, angular_resolution=64)
-    fine = qsc.plasma_field_on_axis(solution, formal_radius=0.05, angular_resolution=128)
+    coarse = nax.plasma_field_on_axis(solution, formal_radius=0.05, angular_resolution=64)
+    fine = nax.plasma_field_on_axis(solution, formal_radius=0.05, angular_resolution=128)
     np.testing.assert_allclose(coarse.field, fine.field, rtol=2.0e-9, atol=5.0e-15)
     np.testing.assert_allclose(
         coarse.second_order_shape_correction,
@@ -123,12 +123,12 @@ def test_field_converges_in_angular_and_toroidal_resolution():
         atol=5.0e-15,
     )
     with pytest.raises(ValueError, match="angular_resolution"):
-        qsc.plasma_field_on_axis(solution, formal_radius=0.05, angular_resolution=7)
+        nax.plasma_field_on_axis(solution, formal_radius=0.05, angular_resolution=7)
 
-    coarse_integral = qsc.regularized_axis_integral(
+    coarse_integral = nax.regularized_axis_integral(
         solve_configuration("r1_qa", nphi=31, order="r1")
     )
-    fine_integral = qsc.regularized_axis_integral(solve_configuration("r1_qa", nphi=61, order="r1"))
+    fine_integral = nax.regularized_axis_integral(solve_configuration("r1_qa", nphi=61, order="r1"))
     np.testing.assert_allclose(coarse_integral[0], fine_integral[0], rtol=2.0e-3, atol=2.0e-5)
 
 
@@ -139,12 +139,12 @@ def test_vacuum_limit_and_pressure_only_remainder_indicator():
     rather than vanish when I2 = 0.
     """
 
-    vacuum = qsc.plasma_field_on_axis(vacuum_qa(), formal_radius=0.05)
+    vacuum = nax.plasma_field_on_axis(vacuum_qa(), formal_radius=0.05)
     np.testing.assert_allclose(vacuum.field, 0.0, atol=1.0e-14)
     assert float(vacuum.estimated_field_remainder) == 0
 
     pressure_only = finite_current(I2=0.0)
-    field = qsc.plasma_field_on_axis(pressure_only, formal_radius=0.05)
+    field = nax.plasma_field_on_axis(pressure_only, formal_radius=0.05)
     assert np.max(np.abs(field.field)) > 0
     np.testing.assert_allclose(field.field, field.second_order_shape_correction)
     scale = 0.05 / float(pressure_only.geometry.abs_G0_over_B0)
@@ -158,7 +158,7 @@ def test_field_radius_derivative_matches_finite_difference():
     solution = finite_current(nphi=15)
 
     def component(radius):
-        return qsc.plasma_field_on_axis(
+        return nax.plasma_field_on_axis(
             solution, formal_radius=radius, angular_resolution=16
         ).field[0, 2]
 
@@ -173,7 +173,7 @@ def test_external_gradient_is_symmetric_trace_free_and_ampere_cancels():
     """Subtracting the plasma gradient leaves a curl- and divergence-free external gradient."""
 
     solution = finite_current(nphi=61)
-    result = qsc.plasma_gradient_on_axis(solution, formal_radius=0.05)
+    result = nax.plasma_gradient_on_axis(solution, formal_radius=0.05)
 
     assert result.maximum_divergence < 2.0e-15
     assert result.maximum_ampere_error < 2.0e-15
@@ -187,10 +187,10 @@ def test_vacuum_reduction_leaves_total_field_jet_unchanged():
     """In vacuum the plasma gradient and Hessian are zero and external == total jet."""
 
     solution = vacuum_qa(nphi=61)
-    gradient = qsc.plasma_gradient_on_axis(solution, formal_radius=0.05)
+    gradient = nax.plasma_gradient_on_axis(solution, formal_radius=0.05)
     np.testing.assert_allclose(gradient.gradient, 0.0)
     np.testing.assert_allclose(gradient.external_gradient, solution.grad_B_axis)
-    hessian = qsc.plasma_hessian_on_axis(solution, formal_radius=0.05)
+    hessian = nax.plasma_hessian_on_axis(solution, formal_radius=0.05)
     np.testing.assert_allclose(hessian.hessian, 0.0)
     np.testing.assert_allclose(hessian.external_hessian, solution.grad_grad_B_axis)
 
@@ -203,8 +203,8 @@ def test_gradient_branch_jumps_at_zero_current_by_the_order_a2_term():
     """
 
     radius = 0.03
-    at_zero = qsc.plasma_gradient_on_axis(finite_current(I2=0.0, nphi=61), formal_radius=radius)
-    near_zero = qsc.plasma_gradient_on_axis(finite_current(I2=1e-9, nphi=61), formal_radius=radius)
+    at_zero = nax.plasma_gradient_on_axis(finite_current(I2=0.0, nphi=61), formal_radius=radius)
+    near_zero = nax.plasma_gradient_on_axis(finite_current(I2=1e-9, nphi=61), formal_radius=radius)
     zero_term = np.max(np.abs(np.asarray(at_zero.gradient)))
     assert zero_term > 1e-4
     assert np.max(np.abs(np.asarray(near_zero.gradient))) < 1e-6 * zero_term
@@ -225,7 +225,7 @@ def test_plasma_gradient_sensitivities_at_fixed_current():
         solution = solve_configuration(
             "finite_pressure_current", I2=current, p2=1e6 * p2_mpa, etabar=etabar, nphi=15
         )
-        return qsc.plasma_gradient_on_axis(
+        return nax.plasma_gradient_on_axis(
             solution, formal_radius=0.05, angular_resolution=32
         ).gradient[4, 1, 2]
 
@@ -309,8 +309,8 @@ def test_external_hessian_is_trace_free_symmetric_and_converges():
 
     formal_radius = 0.05
     solution = finite_current(nphi=121)
-    medium = qsc.plasma_hessian_on_axis(finite_current(nphi=61), formal_radius=formal_radius)
-    fine = qsc.plasma_hessian_on_axis(solution, formal_radius=formal_radius)
+    medium = nax.plasma_hessian_on_axis(finite_current(nphi=61), formal_radius=formal_radius)
+    fine = nax.plasma_hessian_on_axis(solution, formal_radius=formal_radius)
 
     assert fine.maximum_derivative_asymmetry < 2.0e-15
     assert fine.maximum_external_symmetry_error < 8.0e-11
@@ -334,7 +334,7 @@ def test_qh_external_hessian_preserves_oriented_ellipse_topology():
     """A helicity-1 QH case with current keeps a symmetric, trace-free external Hessian."""
 
     solution = solve_configuration("qh", I2=0.2, p2=-100000.0, nphi=121)
-    result = qsc.plasma_hessian_on_axis(solution, formal_radius=0.04)
+    result = nax.plasma_hessian_on_axis(solution, formal_radius=0.04)
 
     assert int(solution.helicity) == 1
     assert result.maximum_external_symmetry_error < 2.0e-9
@@ -345,7 +345,7 @@ def test_plasma_hessian_current_derivative_matches_finite_difference():
     """d(grad grad B_p)/d I2 by forward-mode autodiff equals a central difference."""
 
     def component(I2):
-        result = qsc.plasma_hessian_on_axis(
+        result = nax.plasma_hessian_on_axis(
             finite_current(nphi=15, I2=I2), formal_radius=0.05, angular_resolution=32
         )
         return result.hessian[4, 0, 1, 2]

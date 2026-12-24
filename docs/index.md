@@ -2,7 +2,7 @@
 html_theme.sidebar_secondary.remove: true
 ---
 
-# pyQSC_JAX
+# NEARAX
 
 <p class="lead" style="text-align:center; max-width: 46rem; margin: 1rem auto;">
 Differentiable near-axis construction of quasisymmetric stellarators in JAX, with the
@@ -50,7 +50,7 @@ One page per script in `examples/`, each with its figure and output.
 :::{grid-item-card} API reference
 :link: api
 :link-type: doc
-The public names exported by `pyqsc_jax`.
+The public names exported by `nearax`.
 :::
 
 :::{grid-item-card} Development
@@ -62,7 +62,7 @@ Tests and validation results.
 
 ## What the code does
 
-Given a closed magnetic axis and a few scalars, pyQSC_JAX solves the Garren-Boozer
+Given a closed magnetic axis and a few scalars, NEARAX solves the Garren-Boozer
 near-axis equations {cite}`garren1991magnetic,landreman2019numerical,landreman2019highorder`
 for a quasisymmetric magnetic field expanded in the distance $r$ from the axis.
 
@@ -86,15 +86,15 @@ for a quasisymmetric magnetic field expanded in the distance $r$ from the axis.
 ```python
 import jax
 jax.config.update("jax_enable_x64", True)
-import pyqsc_jax as qsc
+import nearax as nax
 
-solution = qsc.Qsc(rc=[1.0, 0.155, 0.0102], zs=[0.0, 0.154, 0.0111], nfp=2,
+solution = nax.Qsc(rc=[1.0, 0.155, 0.0102], zs=[0.0, 0.154, 0.0111], nfp=2,
                    etabar=0.64, B2c=-0.00322, order="r2", nphi=61)
 print(solution.iota, solution.B20_variation, solution.r_singularity)
 
 # derivative of the B20 variation with respect to etabar, through both implicit solves
 axis = solution.axis
-d = jax.grad(lambda e: qsc.solve(axis=axis, etabar=e, B2c=-0.00322,
+d = jax.grad(lambda e: nax.solve(axis=axis, etabar=e, B2c=-0.00322,
                                  order=2, nphi=61).B20_variation)(0.64)
 ```
 

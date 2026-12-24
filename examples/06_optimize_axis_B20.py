@@ -5,7 +5,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-import pyqsc_jax as qsc
+import nearax as nax
 
 NPHI = 121
 SAVE_OUTPUT = True
@@ -15,7 +15,7 @@ OUTPUT = Path("examples/output/06_optimize_axis_B20.png")
 print("Eliminating B2c exactly for database configuration 57409...")
 # Stellarator database configuration 57409 (Curvo et al. 2025,
 # https://stellarator.physics.wisc.edu/app/plot/57409).
-database = qsc.Qsc(
+database = nax.Qsc(
     rc=[1.0, -0.51677144, -0.009499784, -0.005914526],
     zs=[0.0, -0.5420635, -0.012225689, -0.0059485724],
     nfp=4,
@@ -25,11 +25,11 @@ database = qsc.Qsc(
     order="r3",
     nphi=NPHI,
 )
-stock = qsc.optimize_B2c(database)
+stock = nax.optimize_B2c(database)
 print("Loading the independently optimized Fourier axis...")
 # Eight-mode axis refined from 57409 by exact B2c elimination and bounded least squares
 # on the B20 anomaly.
-optimized = qsc.Qsc(
+optimized = nax.Qsc(
     rc=[
         1.0,
         -0.5039436500066075,
@@ -59,7 +59,7 @@ optimized = qsc.Qsc(
     order="r3",
     nphi=NPHI,
 )
-optimized_diagnostics = qsc.b20_diagnostics(optimized)
+optimized_diagnostics = nax.b20_diagnostics(optimized)
 improvement = float(stock.diagnostics.weighted_l2 / optimized_diagnostics.weighted_l2)
 
 print("stock exact-B2c weighted L2:", float(stock.diagnostics.weighted_l2))

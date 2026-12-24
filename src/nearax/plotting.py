@@ -12,11 +12,11 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from pyqsc_jax.geometry import Axis, evaluate_axis
-from pyqsc_jax.models import NearAxisSolution
+from nearax.geometry import Axis, evaluate_axis
+from nearax.models import NearAxisSolution
 
 if TYPE_CHECKING:
-    from pyqsc_jax.plasma import PlasmaHessianData
+    from nearax.plasma import PlasmaHessianData
 
 
 def _matplotlib():
@@ -24,7 +24,7 @@ def _matplotlib():
         import matplotlib.pyplot as plt
     except ImportError as error:
         raise ImportError(
-            "Plotting requires Matplotlib. Install pyqsc-jax with the 'plot' extra."
+            "Plotting requires Matplotlib. Install nearax with the 'plot' extra."
         ) from error
     return plt
 
@@ -86,7 +86,7 @@ def surface_coordinates(
         raise ValueError("ntheta must be an integer >= 4.")
     theta = jnp.linspace(0, 2 * jnp.pi, ntheta, endpoint=False)[:, None]
     phi0 = solution.phi[None, :]
-    from pyqsc_jax.vmec import frenet_displacements
+    from nearax.vmec import frenet_displacements
 
     X, Y, Z = frenet_displacements(solution, jnp.asarray(radius), theta, phi0)
     axis_position = jnp.stack(

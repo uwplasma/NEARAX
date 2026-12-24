@@ -7,7 +7,7 @@ import jax
 import matplotlib.pyplot as plt
 import numpy as np
 
-import pyqsc_jax as qsc
+import nearax as nax
 
 RADIUS = 0.02
 QS_SURFACES = (0.25, 0.5, 0.75, 1.0)
@@ -15,13 +15,13 @@ OUTPUT = Path("examples/output/14_vmex_radial_profiles.png")
 SAVE_FIGURE = True
 SHOW_FIGURE = False
 
-if os.environ.get("PYQSC_RUN_VMEX") != "1":
-    print("Set PYQSC_RUN_VMEX=1 to run the optional VMEX equilibrium example.")
+if os.environ.get("NEARAX_RUN_VMEX") != "1":
+    print("Set NEARAX_RUN_VMEX=1 to run the optional VMEX equilibrium example.")
     raise SystemExit(0)
 
 print("Constructing the near-axis boundary...")
 # Landreman & Sengupta, J. Plasma Phys. 85, 815850601 (2019), section 5.1.
-solution = qsc.Qsc(
+solution = nax.Qsc(
     rc=[1.0, 0.155, 0.0102],
     zs=[0.0, 0.154, 0.0111],
     nfp=2,
@@ -31,7 +31,7 @@ solution = qsc.Qsc(
     nphi=31,
 )
 try:
-    problem = qsc.to_vmex_problem(
+    problem = nax.to_vmex_problem(
         solution,
         r=RADIUS,
         qs_surfaces=QS_SURFACES,
@@ -58,7 +58,7 @@ print("magnetic well:", float(quantities.magnetic_well))
 
 print("Differentiating magnetic well through the converged VMEX fixed point...")
 well, gradient = jax.value_and_grad(
-    lambda parameters: qsc.vmex_radial_quantities(problem, parameters).magnetic_well
+    lambda parameters: nax.vmex_radial_quantities(problem, parameters).magnetic_well
 )(problem.parameters)
 print("magnetic well:", float(well))
 print("d(well)/d(pres_scale):", float(gradient.pres_scale))

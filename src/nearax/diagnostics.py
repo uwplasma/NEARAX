@@ -13,9 +13,9 @@ from dataclasses import dataclass
 import jax
 import jax.numpy as jnp
 
-from pyqsc_jax.geometry import cylindrical_vector_to_cartesian
-from pyqsc_jax.models import FieldJet, MercierDiagnostics, NearAxisSolution, SingularityDiagnostics
-from pyqsc_jax.second_order import MU0, _safe_sqrt, _solve_affine_B20_pair
+from nearax.geometry import cylindrical_vector_to_cartesian
+from nearax.models import FieldJet, MercierDiagnostics, NearAxisSolution, SingularityDiagnostics
+from nearax.second_order import MU0, _safe_sqrt, _solve_affine_B20_pair
 
 
 def _safe_complex_abs(value: jax.Array) -> jax.Array:
@@ -643,7 +643,7 @@ def optimize_B2c(
     )
     optimal = reconstruct(optimum)
     if solution.inputs.order == 3:
-        from pyqsc_jax.third_order import solve_third_order
+        from nearax.third_order import solve_third_order
 
         optimal = solve_third_order(optimal)
     reconstruction_error = jnp.max(jnp.abs(optimal.B20 - (intercept + optimum * response)))

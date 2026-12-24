@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import pyqsc_jax as qsc
+import nearax as nax
 from fixtures import CONFIGURATIONS, solve_configuration
-from pyqsc_jax.models import NearAxisInputs
-from pyqsc_jax.near_axis import near_axis
+from nearax.models import NearAxisInputs
+from nearax.near_axis import near_axis
 
 R1_QA = CONFIGURATIONS["r1_qa"]
 
@@ -31,9 +34,9 @@ def test_input_models_reject_invalid_values():
         ({"etabar": jnp.ones(2)}, "etabar"),
     ):
         with pytest.raises(ValueError, match=message):
-            NearAxisInputs(**{"axis": qsc.Axis(rc=[1.0], zs=[0.0]), "etabar": -0.9, **overrides})
+            NearAxisInputs(**{"axis": nax.Axis(rc=[1.0], zs=[0.0]), "etabar": -0.9, **overrides})
     with pytest.raises(ValueError, match="order must be"):
-        qsc.solve(axis=qsc.Axis(rc=[1.0], zs=[0.0]), etabar=-0.9, order="fourth")
+        nax.solve(axis=nax.Axis(rc=[1.0], zs=[0.0]), etabar=-0.9, order="fourth")
     for kwargs, message in (
         ({"nphi": 16}, "odd integer"),
         ({"nphi": True}, "odd integer"),
@@ -50,18 +53,18 @@ def test_higher_order_diagnostics_reject_first_order_solutions():
 
     first_order = solve_configuration("r1_qa", nphi=15, order="r1")
     for function in (
-        qsc.mercier_diagnostics,
-        qsc.total_field_jet,
-        qsc.singularity_diagnostics,
-        qsc.second_order_residuals,
-        qsc.solve_third_order,
-        qsc.b20_diagnostics,
-        qsc.optimal_B2c_value,
+        nax.mercier_diagnostics,
+        nax.total_field_jet,
+        nax.singularity_diagnostics,
+        nax.second_order_residuals,
+        nax.solve_third_order,
+        nax.b20_diagnostics,
+        nax.optimal_B2c_value,
     ):
         with pytest.raises(ValueError, match="second-order"):
             function(first_order)
     with pytest.raises(ValueError, match="second-order"):
-        qsc.plasma_current_source(first_order, formal_radius=0.1)
+        nax.plasma_current_source(first_order, formal_radius=0.1)
     for name, message in (
         ("X20", "no 'X20'"),
         ("X3c1", "Lower-order"),
@@ -77,12 +80,12 @@ def test_diagnostics_are_lazy_unless_requested():
     """Default solves skip diagnostics; requested or attached diagnostics give the same values."""
 
     kwargs = dict(rc=[1.0, 0.09], zs=[0.0, -0.09], nfp=2, etabar=0.95, order="r2", nphi=31)
-    plain = qsc.Qsc(**kwargs)
+    plain = nax.Qsc(**kwargs)
     assert plain.mercier is None and plain.field_jet is None and plain.singularity is None
     assert plain.second_order.linear_report.condition_number is None
     assert plain.root_report.jacobian_condition_number is None
 
-    stored = qsc.Qsc(**kwargs, diagnostics=True)
+    stored = nax.Qsc(**kwargs, diagnostics=True)
     assert stored.second_order.linear_report.condition_number is not None
     assert stored.root_report.jacobian_condition_number is not None
     np.testing.assert_allclose(plain.r_singularity, stored.r_singularity, rtol=1e-12)
@@ -103,16 +106,16 @@ def test_diagnostics_are_lazy_unless_requested():
 def test_solve_is_compiled_once_and_lowerable_ahead_of_time():
     """New values or Python/NumPy scalar types do not retrace; the pytree lowers under jit."""
 
-    from pyqsc_jax.first_order import _solve
+    from nearax.first_order import _solve
 
-    axis = qsc.Axis(rc=[1.0, 0.09], zs=[0.0, -0.09], nfp=2)
-    qsc.solve(axis=axis, etabar=0.95, nphi=23)
+    axis = nax.Axis(rc=[1.0, 0.09], zs=[0.0, -0.09], nfp=2)
+    nax.solve(axis=axis, etabar=0.95, nphi=23)
     size = _solve._cache_size()
-    qsc.solve(axis=axis, etabar=jnp.asarray(0.9), nphi=23)
-    qsc.solve(axis=axis, etabar=1, B0=np.float64(1.1), nphi=23)
+    nax.solve(axis=axis, etabar=jnp.asarray(0.9), nphi=23)
+    nax.solve(axis=axis, etabar=1, B0=np.float64(1.1), nphi=23)
     assert _solve._cache_size() == size
 
-    lowered = jax.jit(lambda etabar: qsc.solve(axis=axis, etabar=etabar, nphi=23)).lower(0.95)
+    lowered = jax.jit(lambda etabar: nax.solve(axis=axis, etabar=etabar, nphi=23)).lower(0.95)
     assert lowered.compile()(0.95).iota.shape == ()
 
 
@@ -333,9 +336,9 @@ def test_classic_positional_solution_and_aliases():
         "r2",
     )
     names = "rc zs rs zc nfp etabar sigma0 B0 I2 sG spsi nphi B2s B2c p2 order".split()
-    positional = qsc.Qsc(*values)
-    keyword = qsc.Qsc(**dict(zip(names, values, strict=True)))
-    assert isinstance(positional, qsc.NearAxisSolution)
+    positional = nax.Qsc(*values)
+    keyword = nax.Qsc(**dict(zip(names, values, strict=True)))
+    assert isinstance(positional, nax.NearAxisSolution)
     for a, b in zip(jax.tree.leaves(positional), jax.tree.leaves(keyword), strict=True):
         np.testing.assert_array_equal(a, b)
     for name, value in zip(names[:-1], values[:-1], strict=True):
@@ -351,12 +354,11 @@ def test_classic_positional_solution_and_aliases():
 
 
 def test_classic_paper_override_stays_traced(monkeypatch):
-    import sys
 
     monkeypatch.setitem(sys.modules, "qsc", None)
 
     def transform(eta):
-        return qsc.Qsc.from_paper("r1 section 5.1", etabar=eta, nphi=15).iota
+        return nax.Qsc.from_paper("r1 section 5.1", etabar=eta, nphi=15).iota
 
     derivative = jax.jit(jax.grad(transform))(-0.9)
     for h in (1e-4, 1e-5):
@@ -365,10 +367,10 @@ def test_classic_paper_override_stays_traced(monkeypatch):
 
 
 def test_paper_inputs_and_aliases(monkeypatch):
-    from pyqsc_jax import first_order
+    from nearax import first_order
 
     monkeypatch.setattr(first_order, "Qsc", lambda **kwargs: kwargs)
-    lookup = qsc.Qsc.from_paper
+    lookup = nax.Qsc.from_paper
     assert len(first_order._paper_inputs()) == 20
     for i in range(1, 6):
         assert lookup(i) == lookup(f"5.{i}") == lookup(f"r2 section 5.{i}")
@@ -405,19 +407,39 @@ def test_native_paper_reference_values():
         "2022 QH nfp7": (-3.647467707380138, 1.5760140248760552),
     }
     for name, (iota, mean) in reference.items():
-        actual = qsc.Qsc.from_paper(name, nphi=31)
+        actual = nax.Qsc.from_paper(name, nphi=31)
         np.testing.assert_allclose(actual.iota, iota, atol=1e-10, rtol=0, err_msg=name)
         if mean is not None:
             np.testing.assert_allclose(actual.B20_mean, mean, atol=1e-9, rtol=1e-9, err_msg=name)
 
 
 def test_classic_paper_with_upstream():
-    from pyqsc_jax.first_order import _paper_inputs
+    from nearax.first_order import _paper_inputs
 
     classic = pytest.importorskip("qsc")
     for name, values in _paper_inputs().items():
         assert values == classic.Qsc.from_paper.__func__(lambda **kw: kw, name)
     for name in ("r1 section 5.1", "precise QA", "precise QH"):
         expected = classic.Qsc.from_paper(name, nphi=31)
-        actual = qsc.Qsc.from_paper(name, nphi=31)
+        actual = nax.Qsc.from_paper(name, nphi=31)
         np.testing.assert_allclose(actual.iota, expected.iota, atol=1e-10, rtol=0)
+
+
+def test_old_package_name_gives_the_same_modules():
+    """pyqsc_jax warns once and gives the nearax modules themselves, not second copies."""
+
+    code = """
+import importlib, pkgutil, warnings
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    import pyqsc_jax
+    import pyqsc_jax.cli, pyqsc_jax.plotting
+    from pyqsc_jax.near_axis import near_axis
+import nearax
+assert [w.category for w in caught if "nearax" in str(w.message)] == [FutureWarning]
+assert pyqsc_jax is nearax and near_axis is nearax.near_axis
+for info in pkgutil.iter_modules(nearax.__path__):
+    old = importlib.import_module(f"pyqsc_jax.{info.name}")
+    assert old is importlib.import_module(f"nearax.{info.name}")
+"""
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=120)

@@ -16,9 +16,9 @@ R = \sqrt{(R_0 + \Delta_R)^2 + \Delta_\phi^2},\qquad
 Z = Z_0 + \Delta_Z .
 $$
 
-{func}`~pyqsc_jax.uniform_cylindrical_surface` solves $\phi(\theta,\phi_0) = \phi_j$ for
+{func}`~nearax.uniform_cylindrical_surface` solves $\phi(\theta,\phi_0) = \phi_j$ for
 $\phi_0$ on the whole $(\theta, \phi)$ grid at once with 6 Newton steps; the derivative
-$\partial\phi/\partial\phi_0$ comes from a JVP. {func}`~pyqsc_jax.vmec_boundary` reports
+$\partial\phi/\partial\phi_0$ comes from a JVP. {func}`~nearax.vmec_boundary` reports
 the largest angle residual against a tolerance of $100\,\epsilon_\mathrm{mach}$ by default,
 and a convergence flag (a value, so the function stays jittable).
 
@@ -40,7 +40,7 @@ $n_\theta\ge 2(m_\mathrm{pol} + 1)$ and $n_\phi\ge 2n_\mathrm{tor} + 1$.
 
 ## The `&INDATA` file
 
-{func}`~pyqsc_jax.to_vmec` refuses to write a file if the angle inversion did not
+{func}`~nearax.to_vmec` refuses to write a file if the angle inversion did not
 converge, then writes:
 
 | entry | value |
@@ -54,14 +54,14 @@ converge, then writes:
 | `ZAXIS_CC`, `ZAXIS_CS` | `zc`, `-zs` |
 | boundary | every `RBC`, `ZBS` (and `RBS`, `ZBC` if `LASYM`) above the tolerance |
 
-plus the numerical controls of {class}`~pyqsc_jax.VmecInputParameters`
+plus the numerical controls of {class}`~nearax.VmecInputParameters`
 (`DELT`, `NSTEP`, `TCON0`, `NS_ARRAY`, `FTOL_ARRAY`, `NITER_ARRAY`). The header comments
 record the radius, order, resolution and conversion diagnostics.
 
 **MPOL convention.** `mpol` is the highest poloidal index in the boundary. VMEC keeps modes
 $m < \mathrm{MPOL}$, so the file has `MPOL = mpol + 1`. pyQSC writes `MPOL = mpol`, and VMEC
 then silently drops its $m = \mathrm{mpol}$ row. The same convention holds for
-{func}`~pyqsc_jax.to_vmex_problem`.
+{func}`~nearax.to_vmex_problem`.
 
 **Sign of $\iota$.** Both codes use the same toroidal angle; the axis sine coefficients are
 negated because VMEC's series use $\sin(m\theta - nN_{fp}\phi)$. The poloidal angles differ:
@@ -69,7 +69,7 @@ VMEC's flux coordinates are left-handed (`signgs = -1`), while the Boozer coordi
 have the handedness $s_G s_\psi$. Hence $\iota = -s_G s_\psi\,\iota_\mathrm{VMEC}$.
 `VmexRadialQuantities.iota` has the sign of the near-axis solution and `iota_vmec` keeps
 VMEC's. The toroidal mode number $(\iota - \iota_N)/N_{fp}$ of the field strength changes sign
-in the same way, which gives the default `helicity_n` of {func}`~pyqsc_jax.to_vmex_problem`.
+in the same way, which gives the default `helicity_n` of {func}`~nearax.to_vmex_problem`.
 
 ## Quasi-isodynamic boundaries
 
@@ -82,7 +82,7 @@ $$
 
 which the tests compare with the volume of the exported Fourier series. The field inside
 agrees with the first-order one up to $O(r^2)$ {cite}`plunk2019direct`. Seeing this needs force
-residuals near $10^{-16}$, the default of {class}`~pyqsc_jax.VmecInputParameters`: for the case
+residuals near $10^{-16}$, the default of {class}`~nearax.VmecInputParameters`: for the case
 of example 16 at $r = 0.025$ m, $10^{-12}$ gives half the converged difference in $\iota$.
 
 These boundaries need more toroidal modes than quasisymmetric ones, and the default `ntor = 14`
@@ -105,6 +105,6 @@ resulting equilibrium agrees with the near-axis value only asymptotically, with 
 that grows like $r^2$; VMEC2000 9.0 runs of the QA example, kept in the study repository
 [plasma-coil-fields](https://github.com/rogeriojorge/plasma-coil-fields/tree/pyqsc-jax-validation/pyqsc_jax_validation), give relative differences of
 0.06 % at $r = 0.0025$ m and 17 % at $r = 0.03$ m. The default test uses the saved
-on-axis transform at $r = 0.0025$ m. Set `PYQSC_VMEC_REFERENCE` to check the
+on-axis transform at $r = 0.0025$ m. Set `NEARAX_VMEC_REFERENCE` to check the
 original `wout` file. Agreement at small
 radius does not make a truncated boundary accurate far from the axis.

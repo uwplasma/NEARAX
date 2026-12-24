@@ -1,6 +1,6 @@
 # Plotting
 
-`pyqsc_jax.plotting` needs Matplotlib (the `plot` extra). It imports Matplotlib only when a
+`nearax.plotting` needs Matplotlib (the `plot` extra). It imports Matplotlib only when a
 function is called and never changes global Matplotlib settings. Every function returns
 `(figure, axes)` and accepts an existing `ax` to draw into.
 
@@ -17,7 +17,7 @@ function is called and never changes global Matplotlib settings. Every function 
 | `field_split_frenet_components(result, solution)` | the arrays behind the split plot |
 
 ```python
-from pyqsc_jax.plotting import plot_b20, plot_surface_3d
+from nearax.plotting import plot_b20, plot_surface_3d
 
 figure, ax = plot_b20(solution, label="r2")
 figure, ax = plot_surface_3d(solution, radius=0.05, ntheta=48)
@@ -34,7 +34,7 @@ white; `field` is required and a missing one raises `ValueError`.
 Choose the plotting radius below `solution.r_singularity`; beyond it the truncated surface
 can self-intersect. The surface includes every solved order (the $r^3$ correction when
 `order="r3"`). For a boundary on uniform cylindrical angles use
-{func}`~pyqsc_jax.vmec_boundary` instead ({doc}`../theory/vmec`).
+{func}`~nearax.vmec_boundary` instead ({doc}`../theory/vmec`).
 
 The ESSOS adapter keeps pyQSC-style `plot` and `get_boundary` methods; see
 {doc}`../examples/08_boundary_and_coordinates`.

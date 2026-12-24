@@ -19,8 +19,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from pyqsc_jax.models import NearAxisSolution
-from pyqsc_jax.second_order import MU0
+from nearax.models import NearAxisSolution
+from nearax.second_order import MU0
 
 ArrayLike = Any
 
@@ -481,7 +481,7 @@ def to_vmec(
     else:
         shape = f"omn_method = {inputs.omn_method}"
     lines = [
-        "! Generated deterministically by pyQSC_JAX.",
+        "! Generated deterministically by NEARAX.",
         f"! Near-axis radius r = {radius:.16e}; {shape}.",
         (
             f"! nphi = {inputs.nphi}; order = r{inputs.order}; ntheta = {ntheta};"
@@ -625,7 +625,7 @@ def _import_vmex():
     except ImportError as error:
         raise ImportError(
             "The differentiable equilibrium interface requires VMEX. Install "
-            "pyqsc-jax with the 'vmex' extra, or install the current source with "
+            "nearax with the 'vmex' extra, or install the current source with "
             "'python -m pip install git+https://github.com/uwplasma/vmex.git'."
         ) from error
     missing = tuple(
@@ -833,9 +833,9 @@ def to_vmex_problem(
     """Create a differentiable fixed-boundary VMEX problem without disk I/O.
 
     ``mpol`` is the maximum retained poloidal Fourier index in the
-    pyQSC_JAX conversion. VMEX therefore receives ``MPOL = mpol + 1``.
+    NEARAX conversion. VMEX therefore receives ``MPOL = mpol + 1``.
     Pressure and current use the same near-axis-consistent profiles as
-    :func:`pyqsc_jax.to_vmec`. ``qs_surfaces`` defaults to ``(0.25, 0.5, 0.75, 1.0)``,
+    :func:`nearax.to_vmec`. ``qs_surfaces`` defaults to ``(0.25, 0.5, 0.75, 1.0)``,
     or to none for a quasi-isodynamic solution. The default ``ftol`` suits optimization;
     comparisons with the near-axis transform at small ``r`` need a much smaller one.
     """

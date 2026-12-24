@@ -7,16 +7,10 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 
-from pyqsc_jax.geometry import Axis, AxisGeometry, _axis_geometry, _qi_axis, compute_axis_geometry
-from pyqsc_jax.models import (
-    NearAxisInputs,
-    NearAxisSolution,
-    QiFirstOrder,
-    QiInputs,
-    RootSolveReport,
-)
-from pyqsc_jax.solvers import DEFAULT_ROOT_OPTIONS, RootSolveOptions, implicit_dense_root
-from pyqsc_jax.spectral import _untwist
+from nearax.geometry import Axis, AxisGeometry, _axis_geometry, _qi_axis, compute_axis_geometry
+from nearax.models import NearAxisInputs, NearAxisSolution, QiFirstOrder, QiInputs, RootSolveReport
+from nearax.solvers import DEFAULT_ROOT_OPTIONS, RootSolveOptions, implicit_dense_root
+from nearax.spectral import _untwist
 
 ArrayLike = Any
 
@@ -412,11 +406,11 @@ def _solve(
     sigma, solved_iota, root_report = solve_sigma(inputs, geometry, root_options=root_options)
     solution = first_order_solution(inputs, geometry, sigma, solved_iota, root_report)
     if order >= 2:
-        from pyqsc_jax.second_order import solve_second_order
+        from nearax.second_order import solve_second_order
 
         solution = solve_second_order(solution, attach_diagnostics=diagnostics)
     if order == 3:
-        from pyqsc_jax.third_order import solve_third_order
+        from nearax.third_order import solve_third_order
 
         solution = solve_third_order(solution)
     return solution
@@ -569,7 +563,7 @@ def _paper_inputs() -> dict[str, dict[str, Any]]:
     import tomllib
     from importlib.resources import files
 
-    return tomllib.loads(files("pyqsc_jax").joinpath("presets.toml").read_text(encoding="utf-8"))
+    return tomllib.loads(files("nearax").joinpath("presets.toml").read_text(encoding="utf-8"))
 
 
 def _from_paper(name: str | int, **overrides: Any) -> NearAxisSolution:

@@ -1,6 +1,6 @@
 cff-version: 1.2.0
-message: "If you use pyQSC_JAX, please cite this software and the theory papers relevant to your calculation."
-title: "pyQSC_JAX"
+message: "If you use NEARAX, please cite this software and the theory papers relevant to your calculation."
+title: "NEARAX"
 type: software
 version: 0.2.0-dev
 date-released: 2026-07-29

@@ -5,7 +5,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-import pyqsc_jax as qsc
+import nearax as nax
 
 RC = [1.0, 0.155, 0.0102]
 ZS = [0.0, 0.154, 0.0111]
@@ -18,12 +18,12 @@ SHOW_FIGURE = False
 OUTPUT = Path("examples/output/05_optimal_B2c.png")
 
 print("Solving the initial r2 configuration...")
-initial = qsc.Qsc(rc=RC, zs=ZS, nfp=NFP, etabar=ETABAR, B2c=INITIAL_B2C, nphi=NPHI, order="r2")
-result = qsc.optimize_B2c(initial)
+initial = nax.Qsc(rc=RC, zs=ZS, nfp=NFP, etabar=ETABAR, B2c=INITIAL_B2C, nphi=NPHI, order="r2")
+result = nax.optimize_B2c(initial)
 optimized = result.solution
 print("initial B2c:", INITIAL_B2C)
 print("optimal B2c:", float(result.B2c_optimal))
-print("initial weighted L2:", float(qsc.b20_diagnostics(initial).weighted_l2))
+print("initial weighted L2:", float(nax.b20_diagnostics(initial).weighted_l2))
 print("optimal weighted L2:", float(result.diagnostics.weighted_l2))
 print("affine reconstruction error:", float(result.affine_reconstruction_error))
 

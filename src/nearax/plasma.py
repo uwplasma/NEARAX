@@ -10,9 +10,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from pyqsc_jax.models import NearAxisSolution
-from pyqsc_jax.second_order import MU0
-from pyqsc_jax.spectral import periodic_antiderivative
+from nearax.models import NearAxisSolution
+from nearax.second_order import MU0
+from nearax.spectral import periodic_antiderivative
 
 ArrayLike = Any
 

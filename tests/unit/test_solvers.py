@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from pyqsc_jax.solvers import (
+from nearax.solvers import (
     RootSolveOptions,
     dense_newton_root,
     implicit_dense_linear_solve,
@@ -218,13 +218,13 @@ def test_solver_option_and_shape_guards():
             implicit_dense_linear_solve(jnp.eye(2), jnp.ones(2), **kwargs)
 
 
-def test_import_pyqsc_jax_loads_solvax_guards():
-    """Importing pyqsc_jax loads solvax so its CPU hang guards register before tracing."""
+def test_import_nearax_loads_solvax_guards():
+    """Importing nearax loads solvax so its CPU hang guards register before tracing."""
     import subprocess
     import sys
 
     subprocess.run(
-        [sys.executable, "-c", "import sys, pyqsc_jax; assert 'solvax' in sys.modules"],
+        [sys.executable, "-c", "import sys, nearax; assert 'solvax' in sys.modules"],
         check=True,
         timeout=60,
     )

@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
-import pyqsc_jax as qsc
+import nearax as nax
 
 TARGET_IOTA = 0.42
 ETABAR_SEED = -1.0
@@ -16,11 +16,11 @@ SAVE_OUTPUT = True
 SHOW_FIGURE = False
 OUTPUT = Path("examples/output/04_target_iota.png")
 
-AXIS = qsc.Axis(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3)
+AXIS = nax.Axis(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3)
 
 
 def iota_of(etabar):
-    return qsc.solve(axis=AXIS, etabar=etabar, nphi=NPHI).iota
+    return nax.solve(axis=AXIS, etabar=etabar, nphi=NPHI).iota
 
 
 # A few Newton steps on iota(etabar) - target, with d(iota)/d(etabar) from the
@@ -33,7 +33,7 @@ for _ in range(20):
     if abs(float(residual)) < 1e-12:
         break
     etabar = etabar - residual / slope
-inverse = qsc.solve(axis=AXIS, etabar=etabar, nphi=NPHI)
+inverse = nax.solve(axis=AXIS, etabar=etabar, nphi=NPHI)
 print("target iota:", TARGET_IOTA)
 print("solved etabar:", float(etabar))
 print("achieved iota:", float(inverse.iota))

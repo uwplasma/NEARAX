@@ -38,7 +38,7 @@ jobs:
       - run: python -m pip install 'git+https://github.com/landreman/pyQSC.git'
       - run: >-
           python -c "from qsc import Qsc;
-          from pyqsc_jax.near_axis import near_axis;
+          from nearax.near_axis import near_axis;
           kwargs = dict(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3, etabar=-0.9, nphi=31);
           assert abs(float(Qsc(**kwargs).iota) - float(near_axis(**kwargs).iota)) < 1e-10"
       - run: pytest -q tests/unit/test_api.py::test_classic_paper_with_upstream
@@ -73,7 +73,7 @@ jobs:
           pytest essos-integration/tests/test_objective_functions.py -k near_axis
           python - <<'PYTHON'
           from essos.objective_functions import near_axis_field_quantities
-          from pyqsc_jax import near_axis
+          from nearax import near_axis
           field = near_axis(rc=[1., .045], zs=[0., -.045], nfp=3, etabar=-.9, nphi=31)
           points, B, grad_B = near_axis_field_quantities(field)
           assert points.shape == (3, 31)
@@ -86,7 +86,7 @@ jobs:
     timeout-minutes: 20
     env:
       JAX_ENABLE_X64: "true"
-      PYQSC_RUN_VMEX: "1"
+      NEARAX_RUN_VMEX: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4

@@ -84,7 +84,7 @@ where $\partial\mathbf B/\partial u$ and $\partial^2\mathbf B/\partial u^2$ come
 $\mathbf B = P\mathbf V$. This replaces the long generated component expressions of pyQSC
 with the same result.
 
-{func}`~pyqsc_jax.total_field_jet` returns a {class}`~pyqsc_jax.FieldJet` with `field`,
+{func}`~nearax.total_field_jet` returns a {class}`~nearax.FieldJet` with `field`,
 `gradient`, `hessian` (field component first), `hessian_frenet` (pyQSC order), the
 coordinate Jacobian, its inverse and Hessian, and the checks: agreement of field and
 gradient with the first-order construction, $\max|\nabla\cdot\mathbf B|$, the asymmetry in
@@ -113,7 +113,7 @@ $$
 
 each coefficient a sum of triple products of $\ell'\mathbf t$, $\mathbf d_a$,
 $\mathbf h_{ab}$ and their $\varphi$ derivatives. At each toroidal sample
-{func}`~pyqsc_jax.singularity_diagnostics`:
+{func}`~nearax.singularity_diagnostics`:
 
 1. scans 256 angles and takes the smallest positive root in $r$ of the quadratic;
 2. uses it (under `stop_gradient`) to seed 8 Newton iterations on
@@ -153,7 +153,7 @@ $D_\mathrm{Merc}r^2 =$ {{ db_DMerc }}.
 ## $B_{20}$ diagnostics and exact $B_{2c}$
 
 With arclength weights $w_j = (d\ell/d\phi)_j$ and $\tilde B_{20} = B_{20} - \langle B_{20}\rangle_w$,
-{func}`~pyqsc_jax.b20_diagnostics` returns
+{func}`~nearax.b20_diagnostics` returns
 
 $$
 \frac{1}{B_0}\langle\tilde B_{20}^2\rangle_w^{1/2},\qquad
@@ -167,7 +167,7 @@ computed by weighted quadrature in the Boozer angle, with their $\ell^2$ and $\e
 norms and the fraction of energy in the top quarter of modes (a resolution check).
 
 For fixed axis and other inputs, the whole second-order solve is affine in $B_{2c}$:
-$B_{20} = u + B_{2c}v$. {func}`~pyqsc_jax.optimize_B2c` gets $u$ and $v$ from two solves at
+$B_{20} = u + B_{2c}v$. {func}`~nearax.optimize_B2c` gets $u$ and $v$ from two solves at
 $B_{2c} = 0$ and $1$ and minimizes the weighted variance exactly,
 
 $$
@@ -177,5 +177,5 @@ $$
 keeping the input value when $\langle\tilde v^2\rangle_w \le 10^{-24}$ (e.g. a circular
 axis, where $B_{2c}$ only moves the mean). It then recomputes the full solution (and the
 $r^3$ correction if present) and reports the affine reconstruction error.
-{func}`~pyqsc_jax.optimal_B2c_value` returns only $B_{2c}^\star$, for use inside an
+{func}`~nearax.optimal_B2c_value` returns only $B_{2c}^\star$, for use inside an
 objective.

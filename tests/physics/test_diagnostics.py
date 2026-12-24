@@ -9,9 +9,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import pyqsc_jax as qsc
+import nearax as nax
 from fixtures import CONFIGURATIONS, solve_configuration
-from pyqsc_jax.near_axis import near_axis
+from nearax.near_axis import near_axis
 
 
 def central_difference(function, x, step):
@@ -26,7 +26,7 @@ def test_total_field_jet_satisfies_chain_rule_and_maxwell_identities():
 
     for name in ("qa", "finite_pressure_current"):
         solution = solve_configuration(name, nphi=61)
-        jet = qsc.total_field_jet(solution)
+        jet = nax.total_field_jet(solution)
         assert jet.hessian.shape == (61, 3, 3, 3)
         assert jet.minimum_absolute_coordinate_jacobian > 0.9
         assert jet.maximum_field_error < 5e-15
@@ -40,7 +40,7 @@ def test_total_field_jet_satisfies_chain_rule_and_maxwell_identities():
 def test_vacuum_field_hessian_is_fully_symmetric_and_trace_free():
     """In vacuum B = grad(Phi), so grad grad B is totally symmetric and trace-free."""
 
-    hessian = qsc.total_field_jet(solve_configuration("qa", nphi=61)).hessian
+    hessian = nax.total_field_jet(solve_configuration("qa", nphi=61)).hessian
     np.testing.assert_allclose(hessian, np.swapaxes(hessian, 1, 2), atol=7e-7)
     np.testing.assert_allclose(hessian, np.swapaxes(hessian, 1, 3), atol=7e-7)
     np.testing.assert_allclose(np.einsum("niik->nk", hessian), 0, atol=7e-7)
@@ -63,7 +63,7 @@ def test_singular_radius_solves_the_determinant_equations():
     """At r_c(varphi) both g(r, theta) = 0 and dg/dtheta = 0 hold to roundoff."""
 
     solution = solve_configuration("qa", nphi=61)
-    diagnostics = qsc.singularity_diagnostics(solution)
+    diagnostics = nax.singularity_diagnostics(solution)
     np.testing.assert_allclose(
         diagnostics.g0, solution.geometry.abs_G0_over_B0 * solution.X1c * solution.Y1s, rtol=2e-13
     )
@@ -92,8 +92,8 @@ def test_newton_refinement_removes_angular_grid_dependence():
     """r_singularity from a 32-point and a 512-point theta scan agree to 2e-11 after Newton."""
 
     solution = solve_configuration("qa", nphi=31)
-    coarse = qsc.singularity_diagnostics(solution, angular_resolution=32, newton_iterations=8)
-    fine = qsc.singularity_diagnostics(solution, angular_resolution=512, newton_iterations=8)
+    coarse = nax.singularity_diagnostics(solution, angular_resolution=32, newton_iterations=8)
+    fine = nax.singularity_diagnostics(solution, angular_resolution=512, newton_iterations=8)
     np.testing.assert_allclose(coarse.r_singularity, fine.r_singularity, rtol=0, atol=2e-11)
     assert coarse.maximum_residual_norm < 3e-13
     for kwargs, message in (
@@ -101,7 +101,7 @@ def test_newton_refinement_removes_angular_grid_dependence():
         ({"newton_iterations": -1}, "newton_iterations"),
     ):
         with pytest.raises(ValueError, match=message):
-            qsc.singularity_diagnostics(solution, **kwargs)
+            nax.singularity_diagnostics(solution, **kwargs)
 
 
 def test_r_singularity_gradient_matches_finite_differences():
@@ -135,7 +135,7 @@ def test_vacuum_mercier_pressure_terms_vanish():
     """With p2 = I2 = 0 the geodesic, well and total Mercier terms are exactly zero."""
 
     solution = solve_configuration("qa", nphi=31)
-    diagnostics = qsc.mercier_diagnostics(solution)
+    diagnostics = nax.mercier_diagnostics(solution)
     assert diagnostics.DGeod_times_r2 == 0
     assert diagnostics.DWell_times_r2 == 0
     assert diagnostics.DMerc_times_r2 == 0
@@ -148,7 +148,7 @@ def test_B20_diagnostics_are_consistent_norms():
     """weighted L2 == B20_residual <= smooth max <= grid max; peak-to-peak == B20_variation/B0."""
 
     solution = solve_configuration("qa", nphi=31)
-    diagnostics = qsc.b20_diagnostics(solution, smooth_maximum_power=12)
+    diagnostics = nax.b20_diagnostics(solution, smooth_maximum_power=12)
 
     np.testing.assert_allclose(diagnostics.weighted_l2, solution.B20_residual)
     np.testing.assert_allclose(
@@ -159,9 +159,9 @@ def test_B20_diagnostics_are_consistent_norms():
     assert diagnostics.fourier_coefficients.shape == (15,)
     assert 0 <= float(diagnostics.fourier_tail_ratio) <= 1
     for function, kwargs, message in (
-        (qsc.b20_diagnostics, {"smooth_maximum_power": 1}, "smooth_maximum_power"),
-        (qsc.optimal_B2c_value, {"degeneracy_tolerance": -1.0}, "degeneracy_tolerance"),
-        (qsc.optimize_B2c, {"degeneracy_tolerance": -1.0}, "degeneracy_tolerance"),
+        (nax.b20_diagnostics, {"smooth_maximum_power": 1}, "smooth_maximum_power"),
+        (nax.optimal_B2c_value, {"degeneracy_tolerance": -1.0}, "degeneracy_tolerance"),
+        (nax.optimize_B2c, {"degeneracy_tolerance": -1.0}, "degeneracy_tolerance"),
     ):
         with pytest.raises(ValueError, match=message):
             function(solution, **kwargs)
@@ -171,7 +171,7 @@ def test_affine_B2c_elimination_is_exact_and_stationary():
     """B20 is affine in B2c, so the closed-form optimum beats +-0.1 and has zero gradient."""
 
     solution = solve_configuration("qa", nphi=31)
-    result = qsc.optimize_B2c(solution)
+    result = nax.optimize_B2c(solution)
 
     assert result.affine_reconstruction_error < 5.0e-14
     assert not bool(result.degenerate)
@@ -179,7 +179,7 @@ def test_affine_B2c_elimination_is_exact_and_stationary():
         residual = solve_configuration("qa", nphi=31, B2c=B2c).B20_residual
         assert result.diagnostics.weighted_l2 < residual
 
-    optimum = qsc.optimal_B2c_value(solve_configuration("qa", nphi=15))
+    optimum = nax.optimal_B2c_value(solve_configuration("qa", nphi=15))
     derivative = jax.grad(
         lambda B2c: solve_configuration("qa", nphi=15, B2c=B2c).B20_residual ** 2
     )(optimum)
@@ -190,7 +190,7 @@ def test_B2c_optimum_derivative_matches_finite_difference():
     """d B2c*/d etabar by forward-mode autodiff equals a central difference."""
 
     def optimum(etabar):
-        return qsc.optimal_B2c_value(solve_configuration("qa", nphi=15, etabar=etabar))
+        return nax.optimal_B2c_value(solve_configuration("qa", nphi=15, etabar=etabar))
 
     tangent = jax.jvp(optimum, (jnp.asarray(0.64),), (jnp.asarray(1.0),))[1]
     np.testing.assert_allclose(tangent, central_difference(optimum, 0.64, 1e-5), rtol=2.0e-6)
@@ -200,8 +200,8 @@ def test_optimal_solution_recomputes_r3_without_stale_data():
     """Optimizing B2c on an r3 solution rebuilds the third order from the new second order."""
 
     original = solve_configuration("qa", nphi=15, order="r3")
-    result = qsc.optimize_B2c(original)
-    fresh = qsc.solve_third_order(replace(result.solution, third_order=None))
+    result = nax.optimize_B2c(original)
+    fresh = nax.solve_third_order(replace(result.solution, third_order=None))
 
     np.testing.assert_allclose(
         result.solution.flux_constraint_coefficient, fresh.flux_constraint_coefficient, rtol=1e-12
@@ -214,8 +214,8 @@ def test_optimal_solution_recomputes_r3_without_stale_data():
 def test_circular_axis_B2c_response_is_degenerate():
     """On a circular axis B20 is constant, so the optimum is flagged degenerate and unchanged."""
 
-    solution = qsc.Qsc(rc=[1.0], zs=[0.0], nfp=1, etabar=1.0, I2=0.1, B2c=0.2, nphi=15, order="r2")
-    result = qsc.optimize_B2c(solution)
+    solution = nax.Qsc(rc=[1.0], zs=[0.0], nfp=1, etabar=1.0, I2=0.1, B2c=0.2, nphi=15, order="r2")
+    result = nax.optimize_B2c(solution)
 
     assert bool(result.degenerate)
     np.testing.assert_allclose(result.B2c_optimal, 0.2)
@@ -226,9 +226,9 @@ def test_circular_axis_B2c_response_is_degenerate():
 def test_documented_optimized_axis_has_nearly_constant_B20():
     """The preserved eight-mode QH refinement of database 57409 has B20 variation < 6e-10."""
 
-    stock = qsc.optimize_B2c(solve_configuration("database_low_b20_57409", nphi=121))
+    stock = nax.optimize_B2c(solve_configuration("database_low_b20_57409", nphi=121))
     optimized = solve_configuration("b20_optimized_good", nphi=121)
-    diagnostics = qsc.b20_diagnostics(optimized)
+    diagnostics = nax.b20_diagnostics(optimized)
 
     assert float(diagnostics.weighted_l2) < 1.4e-10
     assert float(diagnostics.grid_maximum) < 3.0e-10
@@ -240,7 +240,7 @@ def test_documented_optimized_axis_has_nearly_constant_B20():
 def test_field_jet_force_balance_with_sine_harmonic():
     """The axis derivative of (curl B) x B equals mu0 times the pressure Hessian."""
     solution = solve_configuration("finite_pressure_current", nphi=91, B2s=0.1)
-    jet = qsc.total_field_jet(solution)
+    jet = nax.total_field_jet(solution)
 
     def curl(tensor):
         a = np.asarray(tensor)
@@ -260,7 +260,7 @@ def test_field_hessian_sine_harmonic_sensitivity():
     def objective(b2s):
         solution = solve_configuration("finite_pressure_current", nphi=31, B2s=b2s)
         # A norm can cancel the direct B2s contribution to the mixed derivative.
-        return qsc.total_field_jet(solution).hessian[2, 1, 0, 2]
+        return nax.total_field_jet(solution).hessian[2, 1, 0, 2]
 
     slope = jax.grad(objective)(0.1)
     assert abs(slope) > 1e-6
@@ -270,7 +270,7 @@ def test_field_hessian_sine_harmonic_sensitivity():
 
 def test_flat_B2c_response_preserves_input_gradient(monkeypatch):
     """An exactly constant response leaves the input B2c free."""
-    from pyqsc_jax import diagnostics
+    from nearax import diagnostics
 
     seed = solve_configuration("qa", nphi=15)
     monkeypatch.setattr(
@@ -285,7 +285,7 @@ def test_flat_B2c_response_preserves_input_gradient(monkeypatch):
 
     def optima(x):
         sol = replace(seed, inputs=replace(seed.inputs, B2c=x))
-        return jnp.stack([qsc.optimal_B2c_value(sol), qsc.optimize_B2c(sol).B2c_optimal])
+        return jnp.stack([nax.optimal_B2c_value(sol), nax.optimize_B2c(sol).B2c_optimal])
 
     x = jnp.asarray(0.0)
     np.testing.assert_allclose(jax.jit(jax.jacrev(optima))(x), [1.0, 1.0])

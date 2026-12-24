@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "pyqsc-jax"
+name = "nearax"
 description = "Differentiable near-axis stellarator construction and plasma-coil field jets in JAX"
 readme = "README.md"
 license = "MIT"
@@ -33,7 +33,8 @@ Issues = "https://github.com/uwplasma/pyQSC_JAX/issues"
 Source = "https://github.com/uwplasma/pyQSC_JAX"
 
 [project.scripts]
-pyqsc-jax = "pyqsc_jax.cli:run"
+nearax = "nearax.cli:run"
+pyqsc-jax = "nearax.cli:run_deprecated"
 
 [project.optional-dependencies]
 plot = ["matplotlib"]
@@ -59,10 +60,10 @@ dev = [
 ]
 
 [tool.hatch.version]
-path = "src/pyqsc_jax/__init__.py"
+path = "src/nearax/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/pyqsc_jax"]
+packages = ["src/nearax", "src/pyqsc_jax"]
 
 [tool.ruff]
 line-length = 100
@@ -92,7 +93,7 @@ markers = [
 
 [tool.coverage.run]
 branch = true
-source = ["pyqsc_jax"]
+source = ["nearax"]
 
 [tool.coverage.report]
 fail_under = 95

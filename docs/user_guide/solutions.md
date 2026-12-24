@@ -2,8 +2,8 @@
 
 ## Inputs
 
-{func}`pyqsc_jax.solve` takes an {class}`~pyqsc_jax.Axis` and keyword scalars;
-{func}`pyqsc_jax.Qsc` accepts the classic positional order
+{func}`nearax.solve` takes an {class}`~nearax.Axis` and keyword scalars;
+{func}`nearax.Qsc` accepts the classic positional order
 `rc, zs, rs, zc, nfp, etabar, sigma0, B0, I2, sG, spsi, nphi, B2s, B2c, p2, order`.
 The JAX options `root_options` and `diagnostics` are keyword-only.
 
@@ -26,7 +26,7 @@ angle, the differentiation matrices, `d_l_d_varphi`, `inv_L_grad_B` and `lasym`.
 | `nphi` | 61 | grid points per field period | static |
 | `order` | 1 | `1`/`"r1"`, `2`/`"r2"`, `3`/`"r3"` | static |
 | `sG`, `spsi` | 1 | signs of $G_0$ and of the flux | static |
-| `root_options` | defaults | {class}`~pyqsc_jax.RootSolveOptions` | static |
+| `root_options` | defaults | {class}`~nearax.RootSolveOptions` | static |
 | `diagnostics` | `False` | store diagnostics in the result | static |
 
 Traced inputs are converted to float arrays, so a new value reuses the compiled function.
@@ -36,15 +36,15 @@ raises `ValueError`/`TypeError` for bad shapes, signs or orders.
 
 ## The solution object
 
-The result is an immutable {class}`~pyqsc_jax.NearAxisSolution`, a JAX pytree that can be
+The result is an immutable {class}`~nearax.NearAxisSolution`, a JAX pytree that can be
 returned from `jax.jit` and batched with `jax.vmap`. To change an input, solve again.
 
 | group | attributes |
 |---|---|
-| inputs and geometry | `inputs` ({class}`~pyqsc_jax.NearAxisInputs`), `geometry` (Frenet frame, `curvature`, `torsion`, `varphi`, `d_d_varphi`, `abs_G0_over_B0`, `diagnostics`), shortcuts `axis`, `phi`, `varphi`, `R0`, `Z0`, `curvature`, `torsion`, `axis_length` |
+| inputs and geometry | `inputs` ({class}`~nearax.NearAxisInputs`), `geometry` (Frenet frame, `curvature`, `torsion`, `varphi`, `d_d_varphi`, `abs_G0_over_B0`, `diagnostics`), shortcuts `axis`, `phi`, `varphi`, `R0`, `Z0`, `curvature`, `torsion`, `axis_length` |
 | first order | `root_report`, `sigma`, `iota`, `iotaN`, `helicity`, `G0`, `X1s`, `X1c`, `Y1s`, `Y1c` and `*_untwisted`, `elongation`, `mean_elongation`, `B_axis`, `grad_B_axis` (and `*_cylindrical`), `L_grad_B` |
-| second order | `second_order` ({class}`~pyqsc_jax.SecondOrderData`): `linear_report`, `X20` ... `Z2c`, `beta_1s`, `G2`, `B20`, `B20_mean`, `B20_anomaly`, `B20_residual`, `B20_variation`, derivatives and untwisted forms |
-| third order | `third_order` ({class}`~pyqsc_jax.ThirdOrderData`): `X3c1`, `Y3s1`, `Y3c1`, ..., `flux_constraint_residual`, `consistency_error` |
+| second order | `second_order` ({class}`~nearax.SecondOrderData`): `linear_report`, `X20` ... `Z2c`, `beta_1s`, `G2`, `B20`, `B20_mean`, `B20_anomaly`, `B20_residual`, `B20_variation`, derivatives and untwisted forms |
+| third order | `third_order` ({class}`~nearax.ThirdOrderData`): `X3c1`, `Y3s1`, `Y3c1`, ..., `flux_constraint_residual`, `consistency_error` |
 | diagnostics | `r_singularity` (and `*_vs_varphi`), `grad_grad_B_axis`, `L_grad_grad_B`, `DMerc_times_r2`, `DWell_times_r2`, `DGeod_times_r2`, `d2_volume_d_psi2` |
 
 Second- and third-order coefficients can be read directly from the solution
@@ -53,7 +53,7 @@ second-order name raises `AttributeError`; nothing is returned stale or half-ini
 
 ## Checking a result
 
-`solve` and `Qsc` never raise on numerical failure ({func}`~pyqsc_jax.Qic` does, see
+`solve` and `Qsc` never raise on numerical failure ({func}`~nearax.Qic` does, see
 {doc}`../theory/first_order`). Check
 
 ```python
@@ -71,8 +71,8 @@ compare. $B_{20}$, the Hessian and the plasma field need more points than $\iota
 ## Solver options
 
 ```python
-options = qsc.RootSolveOptions(atol=1e-12, rtol=1e-12, max_steps=40)
-solution = qsc.solve(axis=axis, etabar=-0.9, root_options=options)
+options = nax.RootSolveOptions(atol=1e-12, rtol=1e-12, max_steps=40)
+solution = nax.solve(axis=axis, etabar=-0.9, root_options=options)
 ```
 
 `exact_condition_number=True` adds the SVD condition number of the final Jacobian to the

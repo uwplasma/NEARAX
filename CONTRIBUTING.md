@@ -1,6 +1,6 @@
 # Contributing
 
-pyQSC_JAX changes must preserve the ESSOS legacy contract and provide evidence
+NEARAX changes must preserve the ESSOS legacy contract and provide evidence
 for every physics result.
 
 ## Developer setup

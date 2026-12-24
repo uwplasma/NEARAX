@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING, ClassVar
 import jax
 import jax.numpy as jnp
 
-from pyqsc_jax.geometry import Axis, is_array_like
+from nearax.geometry import Axis, is_array_like
 
 if TYPE_CHECKING:
-    from pyqsc_jax.geometry import AxisGeometry
+    from nearax.geometry import AxisGeometry
 
 
 @jax.tree_util.register_dataclass
@@ -160,7 +160,7 @@ class NearAxisInputs:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True)
 class QiInputs:
-    """Normalized inputs to a first-order quasi-isodynamic solve; see :func:`pyqsc_jax.Qic`."""
+    """Normalized inputs to a first-order quasi-isodynamic solve; see :func:`nearax.Qic`."""
 
     axis: Axis
     B0_vals: jax.Array
@@ -413,7 +413,7 @@ class NearAxisSolution:
             return value
         if object.__getattribute__(self, "second_order") is None:
             raise AttributeError(message)
-        from pyqsc_jax import diagnostics
+        from nearax import diagnostics
 
         compute = {
             "mercier": diagnostics.mercier_diagnostics,

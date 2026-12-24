@@ -13,26 +13,26 @@ code. Forward and reverse mode both work:
 
 ```python
 import jax
-import pyqsc_jax as qsc
+import nearax as nax
 
-axis = qsc.Axis(rc=[1.0, 0.155, 0.0102], zs=[0.0, 0.154, 0.0111], nfp=2)
+axis = nax.Axis(rc=[1.0, 0.155, 0.0102], zs=[0.0, 0.154, 0.0111], nfp=2)
 
 def objective(etabar, B2c):
-    solution = qsc.solve(axis=axis, etabar=etabar, B2c=B2c, order=2, nphi=61)
+    solution = nax.solve(axis=axis, etabar=etabar, B2c=B2c, order=2, nphi=61)
     return solution.B20_variation + 0.1 * (solution.iota + 0.42) ** 2
 
 value, gradient = jax.value_and_grad(objective, argnums=(0, 1))(0.64, -0.00322)
 ```
 
 Axis coefficients are differentiable leaves of `Axis`, so
-`jax.grad(lambda a: qsc.solve(axis=a, ...).iota)(axis)` returns an `Axis` of derivatives.
+`jax.grad(lambda a: nax.solve(axis=a, ...).iota)(axis)` returns an `Axis` of derivatives.
 The derivative of the $B_{20}$ variation with respect to $\bar\eta$ matches a centred
 difference to {{ ad_B20_variation_relative_error }}, and that of $r_\mathrm{sing}$ to
 {{ ad_r_singularity_relative_error }} ({doc}`../examples/12_autodiff_check`).
 
 ## When a derivative is valid
 
-An implicit derivative exists only at a converged, regular solution. pyQSC_JAX enforces
+An implicit derivative exists only at a converged, regular solution. NEARAX enforces
 this instead of documenting it:
 
 * **sigma solve**: tangents and cotangents of the root are multiplied by NaN unless
@@ -77,7 +77,7 @@ diagnostics, plasma field and objective arithmetic are compiled together with th
 
 ```python
 etabars = jnp.linspace(0.5, 0.8, 16)
-iotas = jax.vmap(lambda e: qsc.solve(axis=axis, etabar=e, nphi=61).iota)(etabars)
+iotas = jax.vmap(lambda e: nax.solve(axis=axis, etabar=e, nphi=61).iota)(etabars)
 ```
 
 ## Optimization
@@ -90,7 +90,7 @@ residual to `solvax.root_solve` instead to get an implicit derivative of the sol
 $\bar\eta$ with respect to the target.
 
 **Exact $B_{2c}$.** Inside an objective, eliminate $B_{2c}$ with
-{func}`~pyqsc_jax.optimal_B2c_value` (two linear solves, differentiable) before
+{func}`~nearax.optimal_B2c_value` (two linear solves, differentiable) before
 evaluating $B_{20}$ ({doc}`../examples/05_optimal_B2c`).
 
 **Least squares on the axis.** Use `scipy.optimize.least_squares` with a jitted residual
@@ -100,12 +100,12 @@ and `jax.jacfwd` Jacobian:
 import numpy as np, scipy.optimize
 
 def residual(x):
-    axis = qsc.Axis(rc=jnp.concatenate([jnp.ones(1), x[:3]]),
+    axis = nax.Axis(rc=jnp.concatenate([jnp.ones(1), x[:3]]),
                     zs=jnp.concatenate([jnp.zeros(1), x[3:]]), nfp=4)
-    solution = qsc.solve(axis=axis, etabar=-1.33, p2=-23501.281, order=2, nphi=61)
-    solution = qsc.solve(axis=axis, etabar=-1.33, p2=-23501.281, order=2, nphi=61,
-                         B2c=qsc.optimal_B2c_value(solution))
-    return qsc.b20_diagnostics(solution).anomaly / solution.inputs.B0
+    solution = nax.solve(axis=axis, etabar=-1.33, p2=-23501.281, order=2, nphi=61)
+    solution = nax.solve(axis=axis, etabar=-1.33, p2=-23501.281, order=2, nphi=61,
+                         B2c=nax.optimal_B2c_value(solution))
+    return nax.b20_diagnostics(solution).anomaly / solution.inputs.B0
 
 x0 = np.array([-0.517, -0.0095, -0.0059, -0.542, -0.0122, -0.0059])  # database 57409
 fun, jac = jax.jit(residual), jax.jit(jax.jacfwd(residual))

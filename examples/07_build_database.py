@@ -7,7 +7,7 @@ import jax
 import matplotlib.pyplot as plt
 import numpy as np
 
-import pyqsc_jax as qsc
+import nearax as nax
 
 NPHI = 31
 I2 = 0.9
@@ -20,11 +20,11 @@ SHOW_FIGURE = False
 OUTPUT = Path("examples/output/07_build_database")
 ETABAR = np.linspace(0.75, 1.15, 5)
 B2C = np.linspace(-0.9, -0.5, 3)
-AXIS = qsc.Axis(rc=[1.0, 0.09], zs=[0.0, -0.09], nfp=2)
+AXIS = nax.Axis(rc=[1.0, 0.09], zs=[0.0, -0.09], nfp=2)
 
 
 def evaluate(eta, b2c):
-    s = qsc.solve(axis=AXIS, etabar=eta, B2c=b2c, I2=I2, p2=P2, nphi=NPHI, order=2)
+    s = nax.solve(axis=AXIS, etabar=eta, B2c=b2c, I2=I2, p2=P2, nphi=NPHI, order=2)
     valid = s.root_report.converged & s.linear_report.converged
     return s.B20_residual**2, (s.iota, s.elongation.max(), s.r_singularity, s.DMerc_times_r2, valid)
 

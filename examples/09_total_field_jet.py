@@ -5,7 +5,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-import pyqsc_jax as qsc
+import nearax as nax
 
 NPHI = 61
 SAVE_OUTPUT = True
@@ -14,7 +14,7 @@ OUTPUT = Path("examples/output/09_total_field_jet.png")
 
 print("Solving the total-field-jet reference configuration...")
 # Landreman & Sengupta, J. Plasma Phys. 85, 815850601 (2019), section 5.1.
-solution = qsc.Qsc(
+solution = nax.Qsc(
     rc=[1.0, 0.155, 0.0102],
     zs=[0.0, 0.154, 0.0111],
     nfp=2,
@@ -23,7 +23,7 @@ solution = qsc.Qsc(
     order="r2",
     nphi=NPHI,
 )
-jet = qsc.total_field_jet(solution)
+jet = nax.total_field_jet(solution)
 if jet is None:
     raise RuntimeError("The r2 solution did not produce a total field jet.")
 print("field reconstruction error:", float(jet.maximum_field_error))

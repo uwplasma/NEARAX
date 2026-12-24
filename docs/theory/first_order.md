@@ -33,9 +33,9 @@ grid point, with $d/d\varphi$ the spectral matrix $D_\varphi$.
 4. stop when $\|F\|_\infty \le \max(\mathrm{atol}, \mathrm{rtol}\,\|F_0\|_\infty)$, when the
    step is below `step_tolerance`$\,(1 + \|x\|_\infty)$, or after `max_steps`.
 
-The defaults in {class}`~pyqsc_jax.RootSolveOptions` are
+The defaults in {class}`~nearax.RootSolveOptions` are
 $\mathrm{atol} = \mathrm{rtol} = 10^{-13}$, 20 steps and 12 halvings; the QA example
-converges in {{ qa_newton_iterations }} steps. The {class}`~pyqsc_jax.RootSolveReport` holds
+converges in {{ qa_newton_iterations }} steps. The {class}`~nearax.RootSolveReport` holds
 the initial and final residual, the tolerance used, the last step, the iteration and
 backtracking counts, `converged`, `finite`, `stagnated` and `line_search_failed`, and a
 Hager-Higham 1-norm condition estimate of the final Jacobian from its LU factors
@@ -107,7 +107,7 @@ symmetric and trace-free to spectral accuracy.
 
 ## Quasi-isodynamic fields
 
-{func}`pyqsc_jax.Qic` solves the same equation for a field whose strength on the axis varies,
+{func}`nearax.Qic` solves the same equation for a field whose strength on the axis varies,
 $B_0(\varphi)$, with contours that close poloidally {cite}`plunk2019direct`:
 
 $$

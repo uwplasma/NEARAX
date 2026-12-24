@@ -16,10 +16,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 from common import COLORS, record, savefig, sci
 
-import pyqsc_jax as qsc
-from pyqsc_jax import plasma
-from pyqsc_jax.plotting import surface_coordinates
-from pyqsc_jax.solvers import RootSolveOptions
+import nearax as nax
+from nearax import plasma
+from nearax.plotting import surface_coordinates
+from nearax.solvers import RootSolveOptions
 
 M: dict[str, object] = {}
 
@@ -40,8 +40,8 @@ DB52521 = dict(
 
 
 def first_order_cases() -> None:
-    qa = qsc.Qsc(**QA, nphi=31)
-    qh = qsc.Qsc(**QH, nphi=31)
+    qa = nax.Qsc(**QA, nphi=31)
+    qh = nax.Qsc(**QH, nphi=31)
     M["qa_iota"] = f"{float(qa.iota):.14f}"
     M["qa_axis_length"] = f"{float(qa.axis_length):.12f}"
     M["qa_sigma_residual"] = sci(qa.root_report.residual_norm)
@@ -52,30 +52,30 @@ def first_order_cases() -> None:
 
 
 def second_and_third_order() -> None:
-    r2 = qsc.Qsc(**LS51, nphi=61, order="r2")
-    residuals = qsc.second_order_residuals(r2)
+    r2 = nax.Qsc(**LS51, nphi=61, order="r2")
+    residuals = nax.second_order_residuals(r2)
     M["ls51_iota"] = f"{float(r2.iota):.10f}"
     M["ls51_B20_mean"] = f"{float(r2.B20_mean):.8f}"
     M["ls51_B20_variation"] = f"{float(r2.B20_variation):.6f}"
     M["ls51_r2_residual"] = sci(residuals.maximum_absolute)
     M["ls51_linear_condition"] = f"{float(r2.linear_report.condition_estimate):.3g}"
     M["ls51_r_singularity"] = f"{float(r2.r_singularity):.6f}"
-    M["ls51_singularity_residual"] = sci(r2.singularity.maximum_residual_norm if r2.singularity else qsc.singularity_diagnostics(r2).maximum_residual_norm)
-    jet = qsc.total_field_jet(r2)
+    M["ls51_singularity_residual"] = sci(r2.singularity.maximum_residual_norm if r2.singularity else nax.singularity_diagnostics(r2).maximum_residual_norm)
+    jet = nax.total_field_jet(r2)
     M["ls51_jet_divergence"] = sci(jet.maximum_divergence)
     M["ls51_jet_asymmetry"] = sci(jet.maximum_derivative_asymmetry)
     M["ls51_jet_gradient_error"] = sci(jet.maximum_gradient_error)
     M["ls51_jet_divergence_gradient"] = sci(jet.maximum_divergence_gradient)
     M["ls51_L_grad_grad_B"] = f"{float(jet.L_grad_grad_B.min()):.4f}"
     for nphi in (61, 121):
-        r3 = qsc.Qsc(**LS51, nphi=nphi, order="r3")
+        r3 = nax.Qsc(**LS51, nphi=nphi, order="r3")
         M[f"ls51_r3_flux_residual_{nphi}"] = sci(r3.flux_constraint_residual)
         M[f"ls51_r3_consistency_{nphi}"] = sci(r3.consistency_error)
 
 
 def plasma_split() -> None:
-    solution = qsc.Qsc(**DB52521, nphi=61, order="r2")
-    result = qsc.plasma_hessian_on_axis(solution, formal_radius=0.15)
+    solution = nax.Qsc(**DB52521, nphi=61, order="r2")
+    result = nax.plasma_hessian_on_axis(solution, formal_radius=0.15)
     gradient = result.field
     field = gradient.field
     M["db_formal_radius"] = 0.15
@@ -94,14 +94,14 @@ def plasma_split() -> None:
     M["db_plasma_divergence"] = sci(gradient.maximum_divergence)
 
     # Finite-current channel: Ampere's law for the leading plasma gradient.
-    current = qsc.Qsc(**{**DB52521, "p2": 0.0}, I2=0.3, nphi=61, order="r2")
-    current_gradient = qsc.plasma_gradient_on_axis(current, formal_radius=0.15)
+    current = nax.Qsc(**{**DB52521, "p2": 0.0}, I2=0.3, nphi=61, order="r2")
+    current_gradient = nax.plasma_gradient_on_axis(current, formal_radius=0.15)
     M["current_ampere_error"] = sci(current_gradient.maximum_ampere_error)
     M["current_external_gradient_asymmetry"] = sci(current_gradient.maximum_external_asymmetry)
 
     # Size of the order switch at I2 = 0 (see plasma_gradient_on_axis).
-    near_zero = qsc.Qsc(**DB52521, I2=1e-9, nphi=61, order="r2")
-    jump = qsc.plasma_gradient_on_axis(near_zero, formal_radius=0.15).gradient - gradient.gradient
+    near_zero = nax.Qsc(**DB52521, I2=1e-9, nphi=61, order="r2")
+    jump = nax.plasma_gradient_on_axis(near_zero, formal_radius=0.15).gradient - gradient.gradient
     M["zero_current_jump"] = sci(jnp.max(jnp.abs(jump)))
     M["zero_current_gradient_norm"] = sci(jnp.max(jnp.abs(gradient.gradient)))
 
@@ -127,18 +127,18 @@ def _uncorrected_axis_integral(solution) -> jax.Array:
 def convergence() -> None:
     grid = [15, 21, 31, 41, 61, 81, 121]
     reference_nphi = 361
-    ref_r2 = qsc.Qsc(**LS51, nphi=reference_nphi, order="r2")
-    ref_db = qsc.Qsc(**DB52521, nphi=reference_nphi, order="r2")
-    ref_integral = qsc.regularized_axis_integral(ref_db)[0]
+    ref_r2 = nax.Qsc(**LS51, nphi=reference_nphi, order="r2")
+    ref_db = nax.Qsc(**DB52521, nphi=reference_nphi, order="r2")
+    ref_integral = nax.regularized_axis_integral(ref_db)[0]
     iota_error, B20_error, divergence, integral_error, integral_plain = [], [], [], [], []
     for nphi in grid:
-        r2 = qsc.Qsc(**LS51, nphi=nphi, order="r2")
+        r2 = nax.Qsc(**LS51, nphi=nphi, order="r2")
         iota_error.append(abs(float(r2.iota - ref_r2.iota)))
         scale = float(r2.R0[0]) ** 2 / float(r2.inputs.B0)
         B20_error.append(abs(float(r2.B20[0] - ref_r2.B20[0])) * scale)
-        divergence.append(float(qsc.total_field_jet(r2).maximum_divergence) * float(r2.R0[0]) / float(r2.inputs.B0))
-        db = qsc.Qsc(**DB52521, nphi=nphi, order="r2")
-        integral_error.append(float(jnp.linalg.norm(qsc.regularized_axis_integral(db)[0] - ref_integral)))
+        divergence.append(float(nax.total_field_jet(r2).maximum_divergence) * float(r2.R0[0]) / float(r2.inputs.B0))
+        db = nax.Qsc(**DB52521, nphi=nphi, order="r2")
+        integral_error.append(float(jnp.linalg.norm(nax.regularized_axis_integral(db)[0] - ref_integral)))
         integral_plain.append(float(jnp.linalg.norm(_uncorrected_axis_integral(db)[0] - ref_integral)))
     floor = 1e-16
     figure, axes = plt.subplots(1, 3, figsize=(11.0, 3.4))
@@ -170,10 +170,10 @@ def convergence() -> None:
 
 
 def differentiation() -> None:
-    axis = qsc.Axis(rc=LS51["rc"], zs=LS51["zs"], nfp=2)
+    axis = nax.Axis(rc=LS51["rc"], zs=LS51["zs"], nfp=2)
 
     def variation(etabar):
-        return qsc.solve(axis=axis, etabar=etabar, B2c=LS51["B2c"], nphi=61, order=2).B20_variation
+        return nax.solve(axis=axis, etabar=etabar, B2c=LS51["B2c"], nphi=61, order=2).B20_variation
 
     etabar = jnp.asarray(LS51["etabar"])
     _, tangent = jax.jvp(variation, (etabar,), (jnp.ones(()),))
@@ -182,7 +182,7 @@ def differentiation() -> None:
     M["ad_B20_variation_relative_error"] = sci(abs(tangent - fd) / abs(fd))
 
     def r_singularity(etabar):
-        return qsc.solve(axis=axis, etabar=etabar, B2c=LS51["B2c"], nphi=61, order=2).r_singularity
+        return nax.solve(axis=axis, etabar=etabar, B2c=LS51["B2c"], nphi=61, order=2).r_singularity
 
     _, tangent = jax.jvp(r_singularity, (etabar,), (jnp.ones(()),))
     fd = (r_singularity(etabar + step) - r_singularity(etabar - step)) / (2 * step)
@@ -192,9 +192,9 @@ def differentiation() -> None:
     truncated = RootSolveOptions(max_steps=1)
 
     def truncated_iota(etabar):
-        return qsc.solve(axis=axis, etabar=etabar, nphi=61, root_options=truncated).iota
+        return nax.solve(axis=axis, etabar=etabar, nphi=61, root_options=truncated).iota
 
-    failed = qsc.solve(axis=axis, etabar=etabar, nphi=61, root_options=truncated)
+    failed = nax.solve(axis=axis, etabar=etabar, nphi=61, root_options=truncated)
     _, tangent = jax.jvp(truncated_iota, (etabar,), (jnp.ones(()),))
     M["truncated_converged"] = str(bool(failed.root_report.converged))
     M["truncated_tangent"] = str(float(tangent))
@@ -212,8 +212,8 @@ def differentiation() -> None:
         return compile_time, float(np.median(samples))
 
     jax.clear_caches()
-    compile_r2, warm_r2 = timed(lambda: qsc.solve(axis=axis, etabar=0.64, B2c=-0.00322, nphi=61, order=2))
-    _, warm_r2_new = timed(lambda: qsc.solve(axis=axis, etabar=0.65, B2c=-0.00322, nphi=61, order=2))
+    compile_r2, warm_r2 = timed(lambda: nax.solve(axis=axis, etabar=0.64, B2c=-0.00322, nphi=61, order=2))
+    _, warm_r2_new = timed(lambda: nax.solve(axis=axis, etabar=0.65, B2c=-0.00322, nphi=61, order=2))
     grad = jax.jit(jax.grad(variation))
     compile_grad, warm_grad = timed(lambda: grad(etabar))
     M["time_r2_compile_s"] = f"{compile_r2:.1f}"
@@ -225,7 +225,7 @@ def differentiation() -> None:
 
 
 def overview() -> None:
-    solution = qsc.Qsc(**DB52521, nphi=121, order="r2")
+    solution = nax.Qsc(**DB52521, nphi=121, order="r2")
     radius = 0.12
     x, y, z = (np.asarray(value) for value in surface_coordinates(solution, radius=radius, ntheta=48))
     figure = plt.figure(figsize=(7.0, 4.2))
@@ -236,7 +236,7 @@ def overview() -> None:
     colors = light.shade(z, cmap=plt.get_cmap("Blues_r"), vert_exag=0.3, blend_mode="soft")
     axis.plot_surface(x, y, z, facecolors=colors, linewidth=0, antialiased=False, rstride=1, cstride=1)
     phi = np.linspace(0, 2 * np.pi, 400)
-    samples = qsc.geometry.evaluate_axis(solution.inputs.axis, jnp.asarray(phi))
+    samples = nax.geometry.evaluate_axis(solution.inputs.axis, jnp.asarray(phi))
     axis.plot(np.asarray(samples.R) * np.cos(phi), np.asarray(samples.R) * np.sin(phi), np.asarray(samples.Z), color="k", linewidth=1.0)
     span = max(np.ptp(x), np.ptp(y)) / 2
     axis.set_xlim(-span, span)

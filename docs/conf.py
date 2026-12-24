@@ -1,4 +1,4 @@
-"""Sphinx configuration for the pyQSC_JAX documentation."""
+"""Sphinx configuration for the NEARAX documentation."""
 
 import datetime
 import json
@@ -8,13 +8,13 @@ from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent
 
-project = "pyQSC_JAX"
+project = "NEARAX"
 author = "UWPlasma, University of Wisconsin-Madison"
 copyright = f"{datetime.date.today().year}, UWPlasma"
 
 # Document the source tree next to this file, not whatever copy is installed.
 sys.path.insert(0, str(DOCS.parent / "src"))
-from pyqsc_jax import __version__ as release  # noqa: E402
+from nearax import __version__ as release  # noqa: E402
 
 version = ".".join(release.split(".")[:2])
 
@@ -73,15 +73,12 @@ copybutton_prompt_text = r">>> |\.\.\. |\$ "
 copybutton_prompt_is_regexp = True
 
 html_theme = "pydata_sphinx_theme"
-html_title = "pyQSC_JAX"
+html_title = "NEARAX"
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
 html_show_sourcelink = False
 html_theme_options = {
     "github_url": "https://github.com/uwplasma/pyQSC_JAX",
-    "icon_links": [
-        {"name": "PyPI", "url": "https://pypi.org/project/pyqsc-jax/", "icon": "fa-brands fa-python"}
-    ],
     "header_links_before_dropdown": 7,
     "navbar_align": "left",
     "secondary_sidebar_items": ["page-toc", "edit-this-page"],

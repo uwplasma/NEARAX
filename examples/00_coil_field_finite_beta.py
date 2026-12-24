@@ -3,8 +3,8 @@
 import matplotlib.pyplot as plt
 import numpy as np
 
-import pyqsc_jax as qscX
-from pyqsc_jax.plotting import plot_axis, surface_coordinates
+import nearax as qscX
+from nearax.plotting import plot_axis, surface_coordinates
 
 # Rounded configuration 52521 from the plasma_stellarator regression case.
 nphi = 51

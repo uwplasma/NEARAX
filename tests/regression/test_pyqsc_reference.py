@@ -10,10 +10,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import pyqsc_jax as qsc
+import nearax as nax
 from fixtures import solve_configuration
-from pyqsc_jax import Axis
-from pyqsc_jax.geometry import compute_axis_geometry
+from nearax import Axis
+from nearax.geometry import compute_axis_geometry
 
 QH_R1 = dict(rc=[1.0, 0.265], zs=[0.0, -0.21], nfp=4, etabar=-0.9)
 
@@ -65,7 +65,7 @@ def test_finite_current_and_sigma0_match_pyqsc():
 def test_qh_helicity_and_iota_match_pyqsc():
     """A helical axis has frame helicity -1 and iotaN = iota - N with pyQSC's sign convention."""
 
-    solution = qsc.Qsc(**QH_R1, nphi=31)
+    solution = nax.Qsc(**QH_R1, nphi=31)
     assert int(solution.helicity) == -1
     np.testing.assert_allclose(solution.iota, 3.0598175213150203, rtol=2e-13)
     np.testing.assert_allclose(solution.iotaN, -0.9401824786849797, rtol=2e-13)
@@ -232,7 +232,7 @@ def test_mercier_diagnostics_match_pyqsc():
         "DWell_times_r2": 0.06028523900360924,
         "DMerc_times_r2": -0.06078787847046056,
     }
-    diagnostics = qsc.mercier_diagnostics(solution)
+    diagnostics = nax.mercier_diagnostics(solution)
     for name, value in expected.items():
         np.testing.assert_allclose(getattr(solution, name), value, rtol=3e-12, atol=3e-12)
         np.testing.assert_allclose(getattr(diagnostics, name), value, rtol=3e-12, atol=3e-12)
@@ -244,7 +244,7 @@ def test_mercier_diagnostics_match_pyqsc():
 def test_B2c_optimum_regression():
     """The closed-form B2c minimizing the B20 residual of LS2019 QA stays at -0.491726836."""
 
-    result = qsc.optimize_B2c(solve_configuration("qa", nphi=31))
+    result = nax.optimize_B2c(solve_configuration("qa", nphi=31))
     np.testing.assert_allclose(result.B2c_optimal, -0.49172683641534204, rtol=3.0e-12)
 
 
@@ -257,7 +257,7 @@ def test_documented_plasma_field_cases():
     """
 
     solution = solve_configuration("plasma_dominant_channel", nphi=61)
-    plasma = qsc.plasma_field_on_axis(solution, formal_radius=0.2, angular_resolution=64)
+    plasma = nax.plasma_field_on_axis(solution, formal_radius=0.2, angular_resolution=64)
     fraction = np.linalg.norm(plasma.field, axis=-1) / np.linalg.norm(solution.B_axis, axis=-1)
     assert np.min(fraction) > 0.30
     np.testing.assert_allclose(np.mean(fraction), 0.3325737905856357, rtol=2.0e-12)
@@ -267,7 +267,7 @@ def test_documented_plasma_field_cases():
     )
 
     solution = solve_configuration("plasma_stellarator", nphi=121)
-    plasma = qsc.plasma_field_on_axis(solution, formal_radius=0.15, angular_resolution=128)
+    plasma = nax.plasma_field_on_axis(solution, formal_radius=0.15, angular_resolution=128)
     plasma_norm = np.linalg.norm(np.asarray(plasma.field), axis=-1)
     fraction = plasma_norm / np.linalg.norm(np.asarray(solution.B_axis), axis=-1)
     assert float(solution.inputs.I2) == 0.0

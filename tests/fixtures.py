@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import pyqsc_jax as qsc
+import nearax as nax
 
 CONFIGURATIONS: dict[str, dict[str, Any]] = {
     "r1_qa": dict(rc=(1.0, 0.045), zs=(0.0, -0.045), nfp=3, etabar=-0.9),
@@ -110,8 +110,8 @@ CONFIGURATIONS: dict[str, dict[str, Any]] = {
 }
 
 
-def solve_configuration(name: str, **overrides: Any) -> qsc.NearAxisSolution:
+def solve_configuration(name: str, **overrides: Any) -> nax.NearAxisSolution:
     """Solve a named reference configuration (default order ``r2``)."""
 
     parameters = {"order": "r2", **CONFIGURATIONS[name], **overrides}
-    return qsc.Qsc(**parameters)
+    return nax.Qsc(**parameters)

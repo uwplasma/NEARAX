@@ -8,9 +8,9 @@ from pathlib import Path
 
 import jax
 
-from pyqsc_jax import Qsc
+from nearax import Qsc
 
-_USAGE = "Usage: pyqsc-jax case.toml"
+_USAGE = "Usage: nearax case.toml"
 
 
 def _number(value):
@@ -74,3 +74,9 @@ def run() -> None:
         print(json.dumps(result, allow_nan=False))
     except (OSError, TypeError, ValueError) as exc:
         raise SystemExit(f"{path}: {exc}") from exc
+
+
+def run_deprecated() -> None:
+    """The old ``pyqsc-jax`` command: print a one-line notice, then run ``nearax``."""
+    print("pyqsc-jax is now nearax: run nearax instead.", file=sys.stderr)
+    run()
