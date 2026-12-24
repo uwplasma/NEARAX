@@ -529,6 +529,18 @@ def elliptical_channel_gradient(
     return jnp.einsum("...ai,...ab,...bj->...ij", frame, field_first_frenet, frame)
 
 
+def _reject_asymmetric_zero_current(condition: jax.Array) -> None:
+    """Reject concrete non-stellarator-symmetric zero-current inputs."""
+
+    try:
+        if bool(condition):
+            raise ValueError(
+                "The zero-current plasma gradient requires a stellarator-symmetric solution."
+            )
+    except jax.errors.TracerBoolConversionError:
+        pass
+
+
 def zero_current_gradient(
     solution: NearAxisSolution, plasma_field_frenet: ArrayLike, *, formal_radius: ArrayLike
 ) -> jax.Array:
@@ -546,6 +558,7 @@ def zero_current_gradient(
 
     if solution.second_order is None:
         raise ValueError("The zero-current gradient requires a second-order solution.")
+    _reject_asymmetric_zero_current(solution.lasym)
     inputs, geometry, second = solution.inputs, solution.geometry, solution.second_order
     radius = _positive_scalar(formal_radius, name="formal_radius")
     sG, spsi = inputs.sG, inputs.spsi
@@ -560,7 +573,10 @@ def zero_current_gradient(
     w = 1 + x**2 + 1j * chi * sigma
     w_s = 2 * x * x_s + 1j * chi * sigma_s
 
-    f_t = 4 * spsi * pressure * axis_scale * inputs.etabar * x / (solution.iotaN * w)
+    zero_iota = solution.iotaN == 0
+    safe_iotaN = jnp.where(zero_iota, 1.0, solution.iotaN)
+
+    f_t = 4 * spsi * pressure * axis_scale * inputs.etabar * x / (safe_iotaN * w)
     f_n = 2j * sG * pressure * x**2 / w
     f_b = 2 * sG * pressure * (1 + 1j * chi * sigma) / w
     f_n_s = 2j * sG * pressure * (2 * x * x_s * w - x**2 * w_s) / w**2
@@ -571,7 +587,7 @@ def zero_current_gradient(
         x**2
         / (2 * w**2)
         * (
-            spsi * pressure * (8 * second.Z2s - axis_scale / solution.iotaN * current_harmonic)
+            spsi * pressure * (8 * second.Z2s - axis_scale / safe_iotaN * current_harmonic)
             + 8j * sG * pressure * second.Z2c
             - 4 * f_t * shape
         )
@@ -590,7 +606,7 @@ def zero_current_gradient(
     g_tt = d_ds @ b_t - curvature * b_n
     g_tn = d_ds @ b_n + curvature * b_t - torsion * b_b
     g_tb = d_ds @ b_b + torsion * b_n
-    return jnp.stack(
+    gradient = jnp.stack(
         (
             jnp.stack((g_tt, g_tn, g_tb), axis=-1),
             jnp.stack((g_tn, g_nn, g_nb), axis=-1),
@@ -598,6 +614,8 @@ def zero_current_gradient(
         ),
         axis=-2,
     )
+    invalid = zero_iota | solution.lasym
+    return jnp.where(invalid, jnp.nan, gradient)
 
 
 def plasma_gradient_on_axis(
@@ -606,7 +624,8 @@ def plasma_gradient_on_axis(
     """Evaluate the local plasma gradient and subtract it from the total jet.
 
     For ``I2 != 0`` this is the leading uniform-channel gradient. For ``I2 == 0`` that
-    term vanishes and the first nonzero, order-``a**2`` gradient is returned instead.
+    term vanishes and the first nonzero, order-``a**2`` gradient is returned instead;
+    that branch requires stellarator symmetry (``not solution.lasym``).
 
     The switch at exactly ``I2 == 0`` changes the retained order, so the gradient jumps by
     the order-``a**2`` term as ``I2 -> 0``. That jump is a truncation artefact, not physics:
@@ -617,6 +636,8 @@ def plasma_gradient_on_axis(
     plasma_field = plasma_field_on_axis(
         solution, formal_radius=formal_radius, angular_resolution=angular_resolution
     )
+    zero_current = jnp.asarray(solution.inputs.I2) == 0
+    _reject_asymmetric_zero_current(zero_current & solution.lasym)
     x = solution.X1c
     sigma = solution.sigma
     frame = solution.geometry.frenet_frame
@@ -626,15 +647,23 @@ def plasma_gradient_on_axis(
         parallel_current_mu0=plasma_field.current_source.parallel_current_mu0,
         chi=plasma_field.current_source.chi,
     )
+
+    def _zero_current_branch(operand):
+        sol, field, radius, _ = operand
+        return zero_current_gradient(
+            sol,
+            jnp.einsum("...ai,...i->...a", sol.geometry.frenet_frame, field),
+            formal_radius=radius,
+        )
+
     # The two branches have different asymptotic orders, so they are selected, not summed.
-    gradient_frenet = jnp.where(
-        solution.inputs.I2 == 0,
-        zero_current_gradient(
-            solution,
-            jnp.einsum("...ai,...i->...a", frame, plasma_field.field),
-            formal_radius=formal_radius,
-        ),
-        gradient_frenet,
+    # Dispatch via lax.cond so I2 != 0 skips the I2 == 0 branch; zero_current_gradient also
+    # uses double-where on iotaN so vmapped reverse-mode AD stays finite.
+    gradient_frenet = jax.lax.cond(
+        zero_current,
+        _zero_current_branch,
+        lambda operand: operand[3],
+        (solution, plasma_field.field, jnp.asarray(formal_radius), gradient_frenet),
     )
     gradient = jnp.einsum("...ai,...ab,...bj->...ij", frame, gradient_frenet, frame)
     external_field = solution.B_axis - plasma_field.field

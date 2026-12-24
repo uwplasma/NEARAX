@@ -360,19 +360,25 @@ def _axis_geometry(
     d_tangent_d_l = (-d_r * d2_l_d_phi2[:, None] / d_l_d_phi[:, None] + d2_r) / d_l_d_phi[
         :, None
     ] ** 2
-    curvature = jnp.linalg.norm(d_tangent_d_l, axis=-1)
+    curvature_squared = jnp.sum(d_tangent_d_l**2, axis=-1)
+    zero_curvature = curvature_squared == 0
+    safe_curvature_squared = jnp.where(zero_curvature, 1.0, curvature_squared)
+    curvature = jnp.where(zero_curvature, 0.0, jnp.sqrt(safe_curvature_squared))
     pointwise_frenet_valid = (d_l_d_phi > speed_tolerance) & (curvature > curvature_tolerance)
     minimum_curvature = jnp.min(curvature)
     if qi_field is not None:
         curvature = jnp.where(phi < period / 2, curvature, -curvature)
-    normal = jnp.where(pointwise_frenet_valid[:, None], d_tangent_d_l / curvature[:, None], jnp.nan)
-    binormal = jnp.cross(tangent, normal)
+    safe_curvature = jnp.where(pointwise_frenet_valid, curvature, 1.0)
+    safe_normal = d_tangent_d_l / safe_curvature[:, None]
+    normal = jnp.where(pointwise_frenet_valid[:, None], safe_normal, jnp.nan)
+    binormal = jnp.where(pointwise_frenet_valid[:, None], jnp.cross(tangent, safe_normal), jnp.nan)
 
     cross_first_second = jnp.cross(d_r, d2_r)
+    cross_squared = jnp.sum(cross_first_second**2, axis=-1)
+    torsion_valid = pointwise_frenet_valid & (cross_squared > 0)
+    safe_cross_squared = jnp.where(torsion_valid, cross_squared, 1.0)
     torsion = jnp.where(
-        pointwise_frenet_valid,
-        jnp.sum(d_r * jnp.cross(d2_r, d3_r), axis=-1) / jnp.sum(cross_first_second**2, axis=-1),
-        jnp.nan,
+        torsion_valid, jnp.sum(d_r * jnp.cross(d2_r, d3_r), axis=-1) / safe_cross_squared, jnp.nan
     )
 
     d_phi = period / nphi
