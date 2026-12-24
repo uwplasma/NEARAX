@@ -212,6 +212,9 @@ def test_near_axis_precomputed_view_zero_resolve_in_jit_and_matches_field(monkey
 
     view = field.precomputed()
     assert isinstance(view, NearAxisView)
+    assert view.precomputed() is view
+    np.testing.assert_allclose(view.dofs, field.dofs, rtol=0.0, atol=0.0)
+    assert not hasattr(view, "__nonexistent__")
     assert solve_calls == 1
 
     point = jnp.asarray((0.01, 0.3, 0.2))
