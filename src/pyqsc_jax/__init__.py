@@ -5,6 +5,8 @@ arrays, e.g. ``jax.config.update("jax_enable_x64", True)`` or
 ``JAX_ENABLE_X64=1``. Importing this package has no global side effects.
 """
 
+import solvax  # noqa: F401  Install CPU hang guards before JAX traces pyQSC_JAX kernels.
+
 from pyqsc_jax.diagnostics import (
     B2cOptimizationResult,
     B20Diagnostics,
