@@ -34,6 +34,7 @@ Source = "https://github.com/uwplasma/NEARAX"
 
 [project.scripts]
 nearax = "nearax.cli:run"
+pyqsc-jax = "nearax.cli:run_deprecated"
 
 [project.optional-dependencies]
 plot = ["matplotlib"]

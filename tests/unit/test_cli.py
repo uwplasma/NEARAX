@@ -105,6 +105,16 @@ def test_help(monkeypatch, capsys):
         assert "Usage: nearax case.toml" in capsys.readouterr().out
 
 
+def test_old_command_gives_one_notice(monkeypatch, capsys):
+    project = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text())["project"]
+    assert project["scripts"]["pyqsc-jax"] == "nearax.cli:run_deprecated"
+    monkeypatch.setattr(sys, "argv", ["pyqsc-jax", "--help"])
+    cli.run_deprecated()
+    output = capsys.readouterr()
+    assert output.err == "pyqsc-jax is now nearax: run nearax instead.\n"
+    assert output.out.startswith("Usage: nearax case.toml")
+
+
 def test_cold_finite_beta(tmp_path):
     path = tmp_path / "finite.toml"
     path.write_text("""rc = [1, 0.09]

@@ -8,6 +8,10 @@ python -m pip install "nearax[plot] @ git+https://github.com/uwplasma/NEARAX"   
 python -m pip install "nearax[vmex] @ git+https://github.com/uwplasma/NEARAX"    # + differentiable VMEX equilibria
 ```
 
+The package was called pyQSC_JAX. Uninstall that first (`python -m pip uninstall pyqsc-jax`),
+since both provide a `pyqsc_jax` folder. Until the release after the first NEARAX one,
+`import pyqsc_jax` and the `pyqsc-jax` command still work and print a deprecation notice.
+
 From a clone, for development:
 
 ```bash

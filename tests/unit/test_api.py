@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import importlib
+import subprocess
 import sys
 
 import jax
@@ -426,12 +426,20 @@ def test_classic_paper_with_upstream():
 
 
 def test_old_package_name_gives_the_same_modules():
-    """Importing pyqsc_jax warns and returns the nearax modules themselves, not second copies."""
+    """pyqsc_jax warns once and gives the nearax modules themselves, not second copies."""
 
-    with pytest.warns(FutureWarning, match="nearax"):
-        old = importlib.import_module("pyqsc_jax.near_axis")
-    assert old is sys.modules["nearax.near_axis"]
-    assert sys.modules["pyqsc_jax"] is nax
-    for sub in ("plotting", "cli"):
-        old_sub = importlib.import_module(f"pyqsc_jax.{sub}")
-        assert old_sub is importlib.import_module(f"nearax.{sub}")
+    code = """
+import importlib, pkgutil, warnings
+with warnings.catch_warnings(record=True) as caught:
+    warnings.simplefilter("always")
+    import pyqsc_jax
+    import pyqsc_jax.cli, pyqsc_jax.plotting
+    from pyqsc_jax.near_axis import near_axis
+import nearax
+assert [w.category for w in caught if "nearax" in str(w.message)] == [FutureWarning]
+assert pyqsc_jax is nearax and near_axis is nearax.near_axis
+for info in pkgutil.iter_modules(nearax.__path__):
+    old = importlib.import_module(f"pyqsc_jax.{info.name}")
+    assert old is importlib.import_module(f"nearax.{info.name}")
+"""
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=120)
