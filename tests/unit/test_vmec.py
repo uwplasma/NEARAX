@@ -465,17 +465,30 @@ def _make_solution(kind, *, nphi, asymmetric=False, order="r2", etabar=-0.9, del
 
 
 def _reference_surface(solution, radius, theta, phi0):
-    """Independent per-array reference using jnp.interp (QS) or rfft (QI)."""
+    """Per-array surface assembly checking stacked/deferred-Z assembly and projection.
 
-    period = 2 * jnp.pi / solution.inputs.axis.nfp
+    Uses the periodic cubic spline in Hermite form for QS (checked independently against
+    ``scipy.interpolate.CubicSpline`` below) and ``rfft`` for QI.
+    """
+
+    nphi, period = solution.inputs.nphi, 2 * jnp.pi / solution.inputs.axis.nfp
+    phi_origin = solution.phi[0]
     if solution.qi is None:
-        wrapped = jnp.mod(phi0, period)
-        ext = jnp.concatenate((solution.phi, jnp.asarray(period)[None]))
-        sample = lambda v: jnp.interp(wrapped, ext, jnp.concatenate((v, v[:1])))  # noqa: E731
+
+        def sample(v):
+            slope = bridge._periodic_cubic_slopes(v[:, None])[:, 0]
+            u = jnp.mod((phi0 - phi_origin) * (nphi / period), nphi)
+            i = jnp.clip(jnp.floor(u).astype(jnp.int32), 0, nphi - 1)
+            j, t = (i + 1) % nphi, u - i
+            y0, y1, d0, d1 = v[i], v[j], slope[i], slope[j]
+            return y0 + t * (
+                d0 + t * (3.0 * (y1 - y0) - 2.0 * d0 - d1 + t * (2.0 * (y0 - y1) + d0 + d1))
+            )
     else:
-        nphi, modes = solution.inputs.nphi, jnp.arange(solution.inputs.nphi // 2 + 1)
-        phase = jnp.exp(1j * ((2 * jnp.pi / period) * (phi0 - solution.phi[0]))[..., None] * modes)
+        modes = jnp.arange(nphi // 2 + 1)
+        phase = jnp.exp(1j * ((2 * jnp.pi / period) * (phi0 - phi_origin))[..., None] * modes)
         sample = lambda v: jnp.real((phase * jnp.where(modes == 0, 1, 2) / nphi) @ jnp.fft.rfft(v))  # noqa: E731
+
     X, Y, Z = bridge._displacements(solution, radius, theta, sample)
     g = solution.geometry
     dR, dphi, dZ = (
@@ -504,32 +517,102 @@ def _reference_reconstruct(c, s, *, ntheta, nphi, nfp, mpol, ntor):
     )
 
 
-def test_periodic_linear_sample_knots_jvp_and_one_newton_step():
-    """O(1) periodic gather matches jnp.interp value and JVP on knots, nextafter, and wraps."""
+@pytest.mark.parametrize("nphi", (24, 25))
+def test_periodic_cubic_spline_matches_scipy_value_jvp_grad_and_f32(nphi):
+    """Periodic cubic Hermite sampler matches scipy CubicSpline, FD profile grads, and float32."""
 
-    nphi, nfp = 51, 3
-    period = 2 * np.pi / nfp
-    grid = jnp.arange(nphi, dtype=jnp.float64) * (period / nphi)
-    y = jnp.cos(nfp * grid) + 0.3 * jnp.sin(2 * nfp * grid)
-    ext_g, ext_y = jnp.concatenate((grid, jnp.asarray(period)[None])), jnp.concatenate((y, y[:1]))
-    ref = lambda q: jnp.interp(jnp.mod(q, period), ext_g, ext_y)  # noqa: E731
-    fast = lambda q: bridge._periodic_linear_sample(q, grid, y[:, None], period)[..., 0]  # noqa: E731
+    from scipy.interpolate import CubicSpline
 
-    g_np = np.asarray(grid)
-    edges = [-1e-16, 0.0, period, -period, 2 * period, period - 1e-16, period + 1e-16]
-    pts = jnp.asarray(
-        np.concatenate((g_np, np.nextafter(g_np, -np.inf), np.nextafter(g_np, np.inf), edges))
+    nfp, period = 5, 2 * np.pi / 5
+    phi_origin = 0.173
+    grid = phi_origin + np.arange(nphi, dtype=np.float64) * (period / nphi)
+    rng = np.random.default_rng(100 + nphi)
+    profile = rng.standard_normal(nphi)
+    fake_sol = SimpleNamespace(
+        inputs=SimpleNamespace(nphi=nphi, axis=SimpleNamespace(nfp=nfp)),
+        phi=jnp.asarray(grid),
+        qi=None,
     )
-    ones = jnp.ones_like(pts)
-    for fn_r, fn_f in ((ref, fast), (jax.jit(ref), jax.jit(fast))):
-        vr, dvr = jax.jvp(fn_r, (pts,), (ones,))
-        vf, dvf = jax.jvp(fn_f, (pts,), (ones,))
-        np.testing.assert_allclose(vf, vr, atol=1e-14, rtol=1e-14)
-        np.testing.assert_allclose(dvf, dvr, atol=1e-12, rtol=1e-12)
 
-    sol, r, ntheta = qa_solution(nphi=nphi, asymmetric=True), jnp.asarray(0.02), 16
+    cs = CubicSpline(
+        np.append(grid, phi_origin + period), np.append(profile, profile[0]), bc_type="periodic"
+    )
+    edges = [
+        phi_origin - 1e-16,
+        phi_origin,
+        phi_origin + period - 1e-16,
+        phi_origin + period,
+        phi_origin + period + 1e-16,
+        -0.41,
+        2.3 * period + phi_origin,
+    ]
+    interior = phi_origin + rng.uniform(0.0, period, size=40)
+    pts = np.concatenate(
+        (grid, np.nextafter(grid, -np.inf), np.nextafter(grid, np.inf), edges, interior)
+    )
+    pts_j = jnp.asarray(pts)
+    ones = jnp.ones_like(pts_j)
+
+    def eval_fn(q, y):
+        return bridge._table_sampler(fake_sol, {"f": y})(q)("f")
+
+    for fn in (
+        lambda q: eval_fn(q, jnp.asarray(profile)),
+        jax.jit(lambda q: eval_fn(q, jnp.asarray(profile))),
+    ):
+        val, dval = jax.jvp(fn, (pts_j,), (ones,))
+        np.testing.assert_allclose(val, cs(pts), atol=1e-13, rtol=1e-13)
+        np.testing.assert_allclose(dval, cs(pts, 1), atol=1e-12, rtol=1e-12)
+
+    # C2 second derivative matches scipy away from knots and is continuous across knots.
+    d2 = jax.vmap(jax.grad(jax.grad(lambda q: eval_fn(q, jnp.asarray(profile)))))(
+        jnp.asarray(interior)
+    )
+    np.testing.assert_allclose(d2, cs(interior, 2), atol=1e-10, rtol=1e-10)
+
+    # Even-nphi Nyquist alternating mode has identically zero nodal slopes.
+    if nphi % 2 == 0:
+        nyquist = jnp.asarray((-1.0) ** np.arange(nphi), dtype=jnp.float64)
+        np.testing.assert_allclose(bridge._periodic_cubic_slopes(nyquist[:, None]), 0.0, atol=1e-15)
+
+    # Reverse-mode gradient with respect to profile entries matches central finite differences.
+    weights = jnp.asarray(rng.standard_normal(interior.size))
+    loss = lambda y: jnp.sum(weights * eval_fn(jnp.asarray(interior), y))  # noqa: E731
+    grad_y = jax.jit(jax.grad(loss))(jnp.asarray(profile))
+    eps = 1e-6
+    fd_y = np.array(
+        [
+            float(
+                loss(jnp.asarray(profile).at[k].add(eps))
+                - loss(jnp.asarray(profile).at[k].add(-eps))
+            )
+            / (2 * eps)
+            for k in range(nphi)
+        ]
+    )
+    np.testing.assert_allclose(grad_y, fd_y, atol=1e-8, rtol=1e-7)
+
+    # Explicit float32 preservation in value and JVP.
+    fake_f32 = SimpleNamespace(
+        inputs=fake_sol.inputs, phi=jnp.asarray(grid, dtype=jnp.float32), qi=None
+    )
+    p32 = jnp.asarray(profile, dtype=jnp.float32)
+    q32 = jnp.asarray(interior, dtype=jnp.float32)
+    v32, dv32 = jax.jit(
+        lambda q: jax.jvp(
+            lambda x: bridge._table_sampler(fake_f32, {"f": p32})(x)("f"), (q,), (jnp.ones_like(q),)
+        )
+    )(q32)
+    assert v32.dtype == jnp.float32 and dv32.dtype == jnp.float32
+    np.testing.assert_allclose(v32, cs(interior), atol=2e-5, rtol=2e-5)
+
+
+def test_uniform_cylindrical_surface_one_newton_step_matches_reference():
+    """One Newton update of uniform_cylindrical_surface matches per-array spline JVP."""
+
+    sol, r, ntheta = qa_solution(nphi=51, asymmetric=True), jnp.asarray(0.02), 16
     theta = jnp.linspace(0, 2 * jnp.pi, ntheta, endpoint=False)[:, None]
-    phi0 = jnp.broadcast_to(sol.phi - sol.phi[0], (ntheta, nphi))
+    phi0 = jnp.broadcast_to(sol.phi - sol.phi[0], (ntheta, 51))
     ref_phi, ref_dphi = jax.jvp(
         lambda p: _reference_surface(sol, r, theta, p)[2], (phi0,), (jnp.ones_like(phi0),)
     )
@@ -537,6 +620,46 @@ def test_periodic_linear_sample_knots_jvp_and_one_newton_step():
         sol, r, ntheta=ntheta, newton_iterations=1
     )
     np.testing.assert_allclose(actual_phi0, phi0 - (ref_phi - phi0) / ref_dphi, atol=1e-14)
+
+
+def test_periodic_cubic_spline_convergence_for_qa_and_qh():
+    """QA converges at ~4th order (4.5e-8 m at nphi=61); QH improves ~26x over linear."""
+
+    ntheta, mpol, ntor = 40, 12, 14
+
+    def max_err(b, ref):
+        return float(max(jnp.max(jnp.abs(b.RBC - ref.RBC)), jnp.max(jnp.abs(b.ZBS - ref.ZBS))))
+
+    qa_ref = nax.vmec_boundary(
+        solve_configuration("qa", nphi=181, order="r2"), 0.05, ntheta=ntheta, mpol=mpol, ntor=ntor
+    )
+    qa31 = nax.vmec_boundary(
+        solve_configuration("qa", nphi=31, order="r2"), 0.05, ntheta=ntheta, mpol=mpol, ntor=ntor
+    )
+    qa61 = nax.vmec_boundary(
+        solve_configuration("qa", nphi=61, order="r2"), 0.05, ntheta=ntheta, mpol=mpol, ntor=ntor
+    )
+    qa101 = nax.vmec_boundary(
+        solve_configuration("qa", nphi=101, order="r2"), 0.05, ntheta=ntheta, mpol=mpol, ntor=ntor
+    )
+    e_qa31, e_qa61, e_qa101 = max_err(qa31, qa_ref), max_err(qa61, qa_ref), max_err(qa101, qa_ref)
+    assert e_qa61 < 1.0e-7 and e_qa101 < 1.0e-8
+    assert np.log(e_qa31 / e_qa61) / np.log(61 / 31) > 3.3
+    assert np.log(e_qa61 / e_qa101) / np.log(101 / 61) > 3.5
+
+    # QH (nonzero helicity): ~5.9e-6 m at nphi=61 vs ~1.6e-4 m linear; remaining O(1/nphi^2)
+    # floor comes from trapezoidal varphi integration in geometry.py.
+    qh_ref = nax.vmec_boundary(
+        solve_configuration("qh", nphi=181, order="r2"), 0.05, ntheta=ntheta, mpol=mpol, ntor=ntor
+    )
+    qh31 = nax.vmec_boundary(
+        solve_configuration("qh", nphi=31, order="r2"), 0.05, ntheta=ntheta, mpol=mpol, ntor=ntor
+    )
+    qh61 = nax.vmec_boundary(
+        solve_configuration("qh", nphi=61, order="r2"), 0.05, ntheta=ntheta, mpol=mpol, ntor=ntor
+    )
+    e_qh31, e_qh61 = max_err(qh31, qh_ref), max_err(qh61, qh_ref)
+    assert e_qh61 < 1.0e-5 and e_qh61 < 0.3 * e_qh31
 
 
 @pytest.mark.parametrize(
