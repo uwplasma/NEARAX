@@ -18,6 +18,11 @@ ArrayLike = Any
 class RootSolveOptions:
     """Tolerance and globalization policy for dense Newton root solves.
 
+    Each residual row is also accepted when it is at the float rounding level
+    of the solution, ``4 eps (|J| @ |x|)_i``; ``report.tolerance`` records the
+    effective scalar threshold (the largest invoked row threshold when
+    converged, or the tightest violated row threshold otherwise).
+
     ``exact_condition_number`` additionally reports the exact 2-norm condition
     number of the final Jacobian (an O(n^3) SVD); by default only the O(n^2)
     1-norm estimate is computed.
@@ -163,11 +168,28 @@ def dense_newton_root(
     finite = (
         jnp.all(jnp.isfinite(x)) & jnp.all(jnp.isfinite(residual)) & jnp.isfinite(residual_norm)
     )
-    converged = finite & (residual_norm <= tolerance)
+    final_jacobian = jax.lax.stop_gradient(jax.jacfwd(residual_function)(x))
+    # Rounding of the solution alone leaves per-row residual error ~ eps (|J| @ |x|)_i,
+    # which grows with the grid for spectral derivatives without letting one large row
+    # mask an unconverged small row. Accept four times that per row.
+    stopped_x = jax.lax.stop_gradient(x)
+    if initial_guess.ndim == 0:
+        row_floor = 4 * jnp.finfo(dtype).eps * jnp.abs(final_jacobian) * jnp.abs(stopped_x)
+    else:
+        row_floor = 4 * jnp.finfo(dtype).eps * (jnp.abs(final_jacobian) @ jnp.abs(stopped_x))
+    row_tolerance = jnp.where(jnp.isfinite(row_floor), jnp.maximum(tolerance, row_floor), tolerance)
+    abs_residual = jnp.abs(residual)
+    rows_converged = abs_residual <= row_tolerance
+    converged = finite & jnp.all(rows_converged)
+    invoked_tolerance = jnp.max(jnp.where(abs_residual > tolerance, row_tolerance, tolerance))
+    violated_rows = finite & ~rows_converged
+    violated_tolerance = jnp.where(
+        jnp.any(violated_rows), jnp.min(jnp.where(violated_rows, row_tolerance, jnp.inf)), tolerance
+    )
+    effective_tolerance = jnp.where(converged, invoked_tolerance, violated_tolerance)
     line_search_failed = line_search_failed & ~converged
     step_threshold = options.step_tolerance * (1 + _infinity_norm(x))
     stagnated = finite & ~converged & ~line_search_failed & (step_norm <= step_threshold)
-    final_jacobian = jax.lax.stop_gradient(jax.jacfwd(residual_function)(x))
     jacobian_condition_number = None
     if initial_guess.ndim == 0:
         jacobian_condition_estimate = jnp.where(final_jacobian == 0, jnp.inf, 1.0)
@@ -180,7 +202,7 @@ def dense_newton_root(
     report = RootSolveReport(
         initial_residual_norm=initial_residual_norm,
         residual_norm=residual_norm,
-        tolerance=tolerance,
+        tolerance=effective_tolerance,
         step_norm=step_norm,
         iterations=iterations,
         backtracking_steps=backtracking_steps,
@@ -194,9 +216,24 @@ def dense_newton_root(
     return x, report
 
 
+def _gate_derivative_array(array: jax.Array, valid: jax.Array) -> jax.Array:
+    """Pass ``array`` where ``valid`` or zero; replace nonzero invalid entries with NaN."""
+
+    nan = jnp.asarray(jnp.nan, dtype=array.dtype)
+    return jnp.where(valid | (array == 0), array, nan)
+
+
 @jax.custom_jvp
 def _gate_tangent(value: jax.Array, valid: jax.Array) -> jax.Array:
-    """Identity on values; tangents are multiplied by NaN when ``valid`` is false."""
+    """Identity on values; first-order derivative gate for invalid solves.
+
+    When ``valid`` is false, nonzero first-order tangents and cotangents become NaN
+    while zero tangents and cotangents stay zero so masked fallbacks (e.g.
+    ``jnp.where(report.converged, root, fallback)``) and independent parameters do not
+    inherit ``0 * NaN = NaN`` from an invalid solve. On invalid inputs this is a
+    first-order convention (``custom_linear_solve`` maps nonzero tangents to NaN
+    rather than solving ``I x = tangent``).
+    """
 
     return value
 
@@ -205,8 +242,9 @@ def _gate_tangent(value: jax.Array, valid: jax.Array) -> jax.Array:
 def _gate_tangent_jvp(primals, tangents):
     value, valid = primals
     tangent, _ = tangents
-    scale = jnp.where(valid, 1.0, jnp.nan).astype(value.dtype)
-    return value, tangent * scale
+    valid = jax.lax.stop_gradient(jnp.asarray(valid, dtype=jnp.bool_))
+    gate = lambda _operator, array: _gate_derivative_array(array, valid)  # noqa: E731
+    return value, jax.lax.custom_linear_solve(lambda x: x, tangent, gate, transpose_solve=gate)
 
 
 def implicit_dense_root(
@@ -270,7 +308,9 @@ def implicit_dense_linear_solve(
     matvec = lambda value: matrix @ value  # noqa: E731
     transpose_matvec = lambda value: matrix.T @ value  # noqa: E731
     primal_solver = lambda _operator, value: jsl.lu_solve(factors, value)  # noqa: E731
-    transpose_solver = lambda _operator, value: jsl.lu_solve(factors, value, trans=1)  # noqa: E731
+    transpose_solver = lambda _operator, value: jnp.where(  # noqa: E731
+        jnp.all(value == 0), jnp.zeros_like(value), jsl.lu_solve(factors, value, trans=1)
+    )
     solution = linear_solve(
         matvec,
         right_hand_side,
