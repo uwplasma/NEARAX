@@ -3,20 +3,22 @@
 NEARAX needs Python 3.11 or newer and JAX.
 
 ```bash
-python -m pip install "nearax @ git+https://github.com/uwplasma/NEARAX"          # core
-python -m pip install "nearax[plot] @ git+https://github.com/uwplasma/NEARAX"    # + Matplotlib helpers
-python -m pip install "nearax[vmex] @ git+https://github.com/uwplasma/NEARAX"    # + differentiable VMEX equilibria
+python -m pip install "nearax @ git+https://github.com/uwplasma/pyQSC_JAX"          # core
+python -m pip install "nearax[plot] @ git+https://github.com/uwplasma/pyQSC_JAX"    # + Matplotlib helpers
+python -m pip install "nearax[vmex] @ git+https://github.com/uwplasma/pyQSC_JAX"    # + differentiable VMEX equilibria
 ```
 
 The package was called pyQSC_JAX. Uninstall that first (`python -m pip uninstall pyqsc-jax`),
 since both provide a `pyqsc_jax` folder. Until the release after the first NEARAX one,
 `import pyqsc_jax` and the `pyqsc-jax` command still work and print a deprecation notice.
+A requirement written `pyqsc-jax @ git+...` must become `nearax @ git+...`, because pip refuses
+a changed name. A requirement pinned to a commit from before the rename keeps working.
 
 From a clone, for development:
 
 ```bash
-git clone https://github.com/uwplasma/NEARAX.git
-cd NEARAX
+git clone https://github.com/uwplasma/pyQSC_JAX.git
+cd pyQSC_JAX
 python -m pip install -e '.[dev,docs,plot]'
 ```
 

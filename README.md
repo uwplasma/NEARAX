@@ -1,8 +1,8 @@
 # NEARAX
 
-[![Tests](https://github.com/uwplasma/NEARAX/actions/workflows/tests.yml/badge.svg)](https://github.com/uwplasma/NEARAX/actions/workflows/tests.yml)
-[![Coverage](https://codecov.io/gh/uwplasma/NEARAX/graph/badge.svg)](https://codecov.io/gh/uwplasma/NEARAX)
-[![Docs](https://readthedocs.org/projects/nearax/badge/?version=latest)](https://nearax.readthedocs.io/)
+[![Tests](https://github.com/uwplasma/pyQSC_JAX/actions/workflows/tests.yml/badge.svg)](https://github.com/uwplasma/pyQSC_JAX/actions/workflows/tests.yml)
+[![Coverage](https://codecov.io/gh/uwplasma/pyQSC_JAX/graph/badge.svg)](https://codecov.io/gh/uwplasma/pyQSC_JAX)
+[![Docs](https://readthedocs.org/projects/pyqsc-jax/badge/?version=latest)](https://pyqsc-jax.readthedocs.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Differentiable near-axis construction of quasisymmetric stellarators in JAX.
@@ -24,7 +24,7 @@ differentiated at the converged solution.
 ## Install
 
 ```bash
-python -m pip install "nearax[plot] @ git+https://github.com/uwplasma/NEARAX"   # or [vmex] for VMEX
+python -m pip install "nearax[plot] @ git+https://github.com/uwplasma/pyQSC_JAX"   # or [vmex] for VMEX
 ```
 
 JAX must run in 64-bit mode (`export JAX_ENABLE_X64=1`); the package does not change
@@ -82,7 +82,7 @@ All field quantities are relative to the on-axis field $B_0$ and the major radiu
 
 ## Documentation
 
-<https://nearax.readthedocs.io> has the theory (every equation and algorithm), a user
+<https://pyqsc-jax.readthedocs.io> has the theory (every equation and algorithm), a user
 guide, one page per script in [`examples/`](examples), and the API. Validation studies and
 publication figures are in
 [plasma-coil-fields](https://github.com/rogeriojorge/plasma-coil-fields/tree/pyqsc-jax-validation/pyqsc_jax_validation).
