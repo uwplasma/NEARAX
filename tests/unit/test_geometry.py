@@ -206,3 +206,44 @@ def test_qi_axis_has_both_inflections_and_traced_free_modes():
 def test_qi_axis_requires_represented_modes_of_correct_parity(even, odd):
     with pytest.raises(ValueError, match="even and odd"):
         _qi_axis(rc=[1, 0, 0], zs=[0], nfp=1, even_mode=even, odd_mode=odd)
+
+
+def test_qs_spectral_varphi_accuracy_period_even_nyquist_and_gradient():
+    """QS varphi matches nphi=301 at rounding by nphi=31, handles even nphi, and differentiates."""
+    from fixtures import CONFIGURATIONS
+    from nearax.spectral import fourier_interpolate, periodic_antiderivative, periodic_integral
+
+    for name in ("qa", "qh"):
+        cfg = CONFIGURATIONS[name]
+        axis = Axis(rc=cfg["rc"], zs=cfg["zs"], nfp=cfg["nfp"])
+        period = 2 * jnp.pi / axis.nfp
+        ref = compute_axis_geometry(axis, nphi=301)
+        ref_offset = ref.varphi - ref.samples.phi
+        for nphi in (30, 31):
+            g = compute_axis_geometry(axis, nphi=nphi)
+            offset = g.varphi - g.samples.phi
+            expected = fourier_interpolate(ref_offset, g.samples.phi, period=period)
+            np.testing.assert_allclose(offset, expected, atol=2e-14, rtol=0)
+            np.testing.assert_allclose(g.varphi[0], 0.0, atol=1e-15)
+            np.testing.assert_allclose(
+                periodic_integral(g.d_varphi_d_phi, period=period), period, rtol=1e-14
+            )
+            np.testing.assert_allclose(1 + g.d_d_phi @ offset, g.d_varphi_d_phi, atol=1e-13)
+
+    # Even-nphi Nyquist cosine mode integrates to sin and vanishes at every node.
+    for nphi in (24, 30):
+        alt = jnp.asarray((-1.0) ** np.arange(nphi), dtype=jnp.float64)
+        np.testing.assert_allclose(
+            periodic_antiderivative(alt, period=2 * jnp.pi / 3), 0, atol=1e-15
+        )
+
+    # Reverse-mode gradient with respect to an axis coefficient matches central differences.
+    def observable(rc1):
+        axis = Axis(rc=jnp.array([1.0, rc1, 0.01804]), zs=jnp.array([0.0, 0.1581, 0.0182]), nfp=4)
+        g = compute_axis_geometry(axis, nphi=31)
+        return jnp.sum(jnp.sin(4 * g.varphi) * g.varphi)
+
+    rc1_0, step = 0.17, 1e-6
+    grad = float(jax.jit(jax.grad(observable))(rc1_0))
+    fd = float((observable(rc1_0 + step) - observable(rc1_0 - step)) / (2 * step))
+    np.testing.assert_allclose(grad, fd, rtol=1e-7, atol=1e-9)

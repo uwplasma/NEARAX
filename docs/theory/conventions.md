@@ -55,7 +55,8 @@ $$
 $$
 
 with $L$ the axis length, so $\varphi$ advances by $2\pi/n_\mathrm{fp}$ per period.
-`geometry.varphi` is the cumulative trapezoidal integral (as in pyQSC). Derivatives with
+`geometry.varphi` is the periodic spectral antiderivative of $d\varphi/d\phi$
+({func}`~nearax.spectral.periodic_antiderivative`). Derivatives with
 respect to $\varphi$ use the Fourier collocation matrix $D_\phi$ of Weideman and Reddy
 {cite}`weideman2000matlab`, $D_\varphi = \mathrm{diag}(d\varphi/d\phi)^{-1}D_\phi$
 (`geometry.d_d_varphi`); they are spectrally accurate for periodic functions.
