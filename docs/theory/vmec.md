@@ -6,9 +6,11 @@ A near-axis surface at radius $r$ is naturally parametrized by the axis angle $\
 its foot point, not by the cylindrical angle $\phi$ that VMEC {cite}`hirshman1983vmec` uses.
 For each $(\theta, \phi_0)$ the displacement
 $X\mathbf n + Y\mathbf b + Z\mathbf t$ (untwisted coefficients through the solved order,
-including the $r^3$ correction) is added to the axis point, periodically interpolated in
-$\phi_0$ (linearly; by the trigonometric interpolant for quasi-isodynamic solutions, whose
-axis grid does not start at $\phi=0$), and converted to
+including the $r^3$ correction) is added to the axis point, interpolated periodically in
+$\phi_0$ (by a $C^2$ periodic cubic spline in Hermite form for quasisymmetric solutions,
+and by the trigonometric interpolant for quasi-isodynamic solutions, whose axis grid does
+not start at $\phi=0$; {meth}`~nearax.near_axis.near_axis.interpolated_array_at_point`
+on the legacy adapter stays linear), and converted to
 
 $$
 R = \sqrt{(R_0 + \Delta_R)^2 + \Delta_\phi^2},\qquad

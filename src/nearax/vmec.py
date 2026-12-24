@@ -106,37 +106,48 @@ class VmecExport:
     conversion_seconds: float
 
 
-def _periodic_linear_sample(
-    phi0: jax.Array, grid: jax.Array, table: jax.Array, period: float
-) -> jax.Array:
-    """Linearly interpolate a ``(nphi, K)`` periodic table on ``grid`` starting at 0."""
+def _periodic_cubic_slopes(table: jax.Array) -> jax.Array:
+    """Cell-scaled slopes ``h y'`` of the C2 periodic cubic spline on a uniform grid.
+
+    C2 continuity requires ``d_{j-1} + 4 d_j + d_{j+1} = 3 (y_{j+1} - y_{j-1})``
+    (de Boor, A Practical Guide to Splines, Ch. IV). Taking the DFT at
+    ``omega = 2 pi k / n`` gives ``d_hat = 3 i sin(omega) / (2 + cos(omega)) y_hat``,
+    which vanishes at DC and at the even-``n`` Nyquist mode ``omega = pi``.
+    """
 
     nphi = table.shape[0]
-    wrapped = jnp.mod(phi0, period)
-    extended_grid = jnp.concatenate((grid, jnp.asarray(period, dtype=grid.dtype)[None]))
-    i = jnp.clip(jnp.floor(wrapped * (nphi / period)).astype(jnp.int32), 0, nphi - 1)
-    i = jnp.where((i < nphi - 1) & (wrapped >= extended_grid[i + 1]), i + 1, i)
-    i = jnp.where((i > 0) & (wrapped < extended_grid[i]), i - 1, i)
-    x0 = extended_grid[i]
-    frac = ((wrapped - x0) / (extended_grid[i + 1] - x0))[..., None]
-    v0 = table[i]
-    return v0 + frac * (table[(i + 1) % nphi] - v0)
+    modes = jnp.arange(nphi // 2 + 1)
+    omega = (2 * jnp.pi / nphi) * modes.astype(table.dtype)
+    factor = jnp.where(2 * modes == nphi, 0.0, 3j * jnp.sin(omega) / (2.0 + jnp.cos(omega)))
+    return jnp.fft.irfft(factor[:, None] * jnp.fft.rfft(table, axis=0), n=nphi, axis=0)
 
 
 def _table_sampler(solution: NearAxisSolution, profiles: Mapping[str, jax.Array]):
-    """Return ``phi0 -> lookup(name)`` for stacked one-period axis profiles."""
+    """Return ``phi0 -> lookup(name)`` for stacked one-period axis profiles.
+
+    Quasisymmetric solutions use a C2 periodic cubic spline in Hermite form;
+    quasi-isodynamic solutions keep the exact trigonometric interpolant.
+    """
 
     index = {name: k for k, name in enumerate(profiles)}
     table = jnp.stack(tuple(profiles.values()), axis=-1)
     nphi, period = solution.inputs.nphi, 2 * jnp.pi / solution.inputs.axis.nfp
+    phi_origin = solution.phi[0]
     if solution.qi is None:
+        slope = _periodic_cubic_slopes(table)
 
         def evaluate(phi0: jax.Array) -> jax.Array:
-            return _periodic_linear_sample(phi0, solution.phi, table, period)
+            u = jnp.mod((phi0 - phi_origin) * (nphi / period), nphi)
+            i = jnp.clip(jnp.floor(u).astype(jnp.int32), 0, nphi - 1)
+            j, t = (i + 1) % nphi, (u - i)[..., None]
+            y0, y1, d0, d1 = table[i], table[j], slope[i], slope[j]
+            return y0 + t * (
+                d0 + t * (3.0 * (y1 - y0) - 2.0 * d0 - d1 + t * (2.0 * (y0 - y1) + d0 + d1))
+            )
     else:
         modes = jnp.arange(nphi // 2 + 1)  # odd, so there is no Nyquist mode
         spectra = jnp.fft.rfft(table, axis=0) * (jnp.where(modes == 0, 1.0, 2.0) / nphi)[:, None]
-        phi_origin, k_phi = solution.phi[0], 2 * jnp.pi / period
+        k_phi = 2 * jnp.pi / period
 
         def evaluate(phi0: jax.Array) -> jax.Array:
             phase = jnp.exp(1j * (k_phi * (phi0 - phi_origin))[..., None] * modes)
