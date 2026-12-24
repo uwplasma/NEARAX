@@ -106,39 +106,66 @@ class VmecExport:
     conversion_seconds: float
 
 
-def _periodic_interpolate(
-    query: jax.Array, grid: jax.Array, values: jax.Array, period: jax.Array
+def _periodic_linear_sample(
+    phi0: jax.Array, grid: jax.Array, table: jax.Array, period: float
 ) -> jax.Array:
-    period = jnp.asarray(period)
-    wrapped = jnp.mod(query, period)
-    extended_grid = jnp.concatenate((grid, period[None]))
-    extended_values = jnp.concatenate((values, values[:1]))
-    return jnp.interp(wrapped, extended_grid, extended_values)
+    """Linearly interpolate a ``(nphi, K)`` periodic table on ``grid`` starting at 0."""
+
+    nphi = table.shape[0]
+    wrapped = jnp.mod(phi0, period)
+    extended_grid = jnp.concatenate((grid, jnp.asarray(period, dtype=grid.dtype)[None]))
+    i = jnp.clip(jnp.floor(wrapped * (nphi / period)).astype(jnp.int32), 0, nphi - 1)
+    i = jnp.where((i < nphi - 1) & (wrapped >= extended_grid[i + 1]), i + 1, i)
+    i = jnp.where((i > 0) & (wrapped < extended_grid[i]), i - 1, i)
+    x0 = extended_grid[i]
+    frac = ((wrapped - x0) / (extended_grid[i + 1] - x0))[..., None]
+    v0 = table[i]
+    return v0 + frac * (table[(i + 1) % nphi] - v0)
 
 
-def _axis_sampler(solution: NearAxisSolution, phi0: jax.Array):
-    """Map one-period arrays on ``solution.phi`` to axis angles ``phi0``.
+def _table_sampler(solution: NearAxisSolution, profiles: Mapping[str, jax.Array]):
+    """Return ``phi0 -> lookup(name)`` for stacked one-period axis profiles."""
 
-    Linear for quasisymmetric solutions; trigonometric on the shifted quasi-isodynamic grid.
-    """
-
-    period = 2 * jnp.pi / solution.inputs.axis.nfp
+    index = {name: k for k, name in enumerate(profiles)}
+    table = jnp.stack(tuple(profiles.values()), axis=-1)
+    nphi, period = solution.inputs.nphi, 2 * jnp.pi / solution.inputs.axis.nfp
     if solution.qi is None:
-        return lambda values: _periodic_interpolate(phi0, solution.phi, values, period)
-    nphi = solution.inputs.nphi  # odd, so there is no Nyquist mode
-    modes = jnp.arange(nphi // 2 + 1)
-    angle = (2 * jnp.pi / period) * (phi0 - solution.phi[0])
-    phase = jnp.exp(1j * angle[..., None] * modes) * jnp.where(modes == 0, 1, 2) / nphi
-    return lambda values: jnp.real(phase @ jnp.fft.rfft(values))
+
+        def evaluate(phi0: jax.Array) -> jax.Array:
+            return _periodic_linear_sample(phi0, solution.phi, table, period)
+    else:
+        modes = jnp.arange(nphi // 2 + 1)  # odd, so there is no Nyquist mode
+        spectra = jnp.fft.rfft(table, axis=0) * (jnp.where(modes == 0, 1.0, 2.0) / nphi)[:, None]
+        phi_origin, k_phi = solution.phi[0], 2 * jnp.pi / period
+
+        def evaluate(phi0: jax.Array) -> jax.Array:
+            phase = jnp.exp(1j * (k_phi * (phi0 - phi_origin))[..., None] * modes)
+            return jnp.real(phase @ spectra)
+
+    def sample(phi0: jax.Array):
+        values = evaluate(phi0)
+        return lambda name: values[..., index[name]]
+
+    return sample
+
+
+def _displacement_profiles(solution: NearAxisSolution) -> dict[str, jax.Array]:
+    names = [f"{c}{h}_untwisted" for c in "XY" for h in ("1c", "1s")]
+    if solution.second_order is not None:
+        names.extend(f"{c}{h}_untwisted" for c in "XYZ" for h in ("20", "2c", "2s"))
+    if solution.third_order is not None:
+        names.extend(f"{c}{h}_untwisted" for c in "XYZ" for h in ("3c1", "3s1", "3c3", "3s3"))
+    return {name: getattr(solution, name) for name in names}
 
 
 def _displacements(
-    solution: NearAxisSolution, radius: ArrayLike, theta: ArrayLike, sample
+    solution: NearAxisSolution, radius: ArrayLike, theta: ArrayLike, sample, *, by_name=False
 ) -> tuple[jax.Array, jax.Array, jax.Array]:
     """Sum the Frenet displacements ``(X, Y, Z)`` of every available order.
 
-    ``sample`` maps a one-period array on ``solution.phi`` to the evaluation points; the
-    untwisted coefficients are used, so theta is the poloidal angle of the Frenet frame.
+    ``sample`` maps a one-period array on ``solution.phi`` (or its attribute name when
+    ``by_name`` is true) to the evaluation points; the untwisted coefficients are used,
+    so theta is the poloidal angle of the Frenet frame.
     """
 
     cosine, sine = jnp.cos(theta), jnp.sin(theta)
@@ -155,8 +182,9 @@ def _displacements(
     for power, harmonics, components in orders:
         for component in components:
             terms = [
-                sample(getattr(solution, f"{component}{name}_untwisted")) * basis
+                sample(k if by_name else getattr(solution, k)) * basis
                 for name, basis in harmonics
+                for k in (f"{component}{name}_untwisted",)
             ]
             term = radius**power * sum(terms[1:], terms[0])
             previous = displacements.get(component)
@@ -171,28 +199,8 @@ def frenet_displacements(
     """Frenet displacements ``(X, Y, Z)`` [m] at radius ``r`` [m], angle ``theta`` and axis
     angle ``phi0``, including every order the solution carries."""
 
-    return _displacements(solution, radius, theta, _axis_sampler(solution, phi0))
-
-
-def _surface_at_axis_angle(
-    solution: NearAxisSolution, radius: jax.Array, theta: jax.Array, phi0: jax.Array
-) -> tuple[jax.Array, jax.Array, jax.Array]:
-    """Cylindrical ``(R, Z, phi)`` of the surface point attached to axis angle ``phi0``."""
-
-    interpolate = _axis_sampler(solution, phi0)
-    X, Y, Z = frenet_displacements(solution, radius, theta, phi0)
-    geometry = solution.geometry
-    delta_R, delta_phi, delta_Z = (
-        X * interpolate(geometry.normal_cylindrical[:, k])
-        + Y * interpolate(geometry.binormal_cylindrical[:, k])
-        + Z * interpolate(geometry.tangent_cylindrical[:, k])
-        for k in range(3)
-    )
-    axis_R = interpolate(solution.R0)
-    R = jnp.hypot(axis_R + delta_R, delta_phi)
-    cylindrical_phi = phi0 + jnp.arctan2(delta_phi, axis_R + delta_R)
-    cylindrical_Z = interpolate(solution.Z0) + delta_Z
-    return R, cylindrical_Z, cylindrical_phi
+    lookup = _table_sampler(solution, _displacement_profiles(solution))(jnp.asarray(phi0))
+    return _displacements(solution, jnp.asarray(radius), theta, lookup, by_name=True)
 
 
 @partial(jax.jit, static_argnames=("ntheta", "newton_iterations"))
@@ -204,14 +212,36 @@ def uniform_cylindrical_surface(
     radius = jnp.asarray(radius)
     theta = jnp.linspace(0, 2 * jnp.pi, ntheta, endpoint=False)[:, None]
     target_phi = jnp.broadcast_to(solution.phi - solution.phi[0], (ntheta, solution.inputs.nphi))
-    phi0 = target_phi
+    n_cyl, b_cyl = solution.geometry.normal_cylindrical, solution.geometry.binormal_cylindrical
+    t_cyl, has_Z = solution.geometry.tangent_cylindrical, solution.second_order is not None
+    angle_profiles = {
+        **_displacement_profiles(solution),
+        "nR": n_cyl[:, 0],
+        "nphi": n_cyl[:, 1],
+        "bR": b_cyl[:, 0],
+        "bphi": b_cyl[:, 1],
+        "R0": solution.R0,
+        **({"tR": t_cyl[:, 0], "tphi": t_cyl[:, 1]} if has_Z else {}),
+    }
+    z_profiles = {"nZ": n_cyl[:, 2], "bZ": b_cyl[:, 2], "Z0": solution.Z0}
+    if has_Z:
+        z_profiles["tZ"] = t_cyl[:, 2]
+    sample_angle = _table_sampler(solution, angle_profiles)
+    sample_z = _table_sampler(solution, z_profiles)
+
+    def radial_and_angle(current_phi0: jax.Array):
+        lookup = sample_angle(current_phi0)
+        X, Y, Z = _displacements(solution, radius, theta, lookup, by_name=True)
+        delta_R = X * lookup("nR") + Y * lookup("bR") + (Z * lookup("tR") if has_Z else 0)
+        delta_phi = X * lookup("nphi") + Y * lookup("bphi") + (Z * lookup("tphi") if has_Z else 0)
+        radial = lookup("R0") + delta_R
+        return X, Y, Z, radial, delta_phi, current_phi0 + jnp.arctan2(delta_phi, radial)
 
     def newton_step(_iteration, current_phi0):
-        angle_function = lambda value: _surface_at_axis_angle(  # noqa: E731
-            solution, radius, theta, value
-        )[2]
         cylindrical_phi, derivative = jax.jvp(
-            angle_function, (current_phi0,), (jnp.ones_like(current_phi0),)
+            lambda value: radial_and_angle(value)[5],
+            (current_phi0,),
+            (jnp.ones_like(current_phi0),),
         )
         derivative_floor = jnp.sqrt(jnp.finfo(current_phi0.dtype).eps)
         safe_derivative = jnp.where(
@@ -221,10 +251,12 @@ def uniform_cylindrical_surface(
         )
         return current_phi0 - (cylindrical_phi - target_phi) / safe_derivative
 
-    phi0 = jax.lax.fori_loop(0, newton_iterations, newton_step, phi0)
-    R, Z, cylindrical_phi = _surface_at_axis_angle(solution, radius, theta, phi0)
-    residual = jnp.max(jnp.abs(cylindrical_phi - target_phi))
-    return R, Z, phi0, residual
+    phi0 = jax.lax.fori_loop(0, newton_iterations, newton_step, target_phi)
+    X, Y, Z, radial, delta_phi, cylindrical_phi = radial_and_angle(phi0)
+    z_lookup = sample_z(phi0)
+    delta_Z = X * z_lookup("nZ") + Y * z_lookup("bZ") + (Z * z_lookup("tZ") if has_Z else 0)
+    R, cylindrical_Z = jnp.hypot(radial, delta_phi), z_lookup("Z0") + delta_Z
+    return R, cylindrical_Z, phi0, jnp.max(jnp.abs(cylindrical_phi - target_phi))
 
 
 def _fft_coefficients(values: jax.Array, mpol: int, ntor: int) -> tuple[jax.Array, jax.Array]:
@@ -255,18 +287,13 @@ def _reconstruct_surface(
 ) -> jax.Array:
     theta = jnp.linspace(0, 2 * jnp.pi, ntheta, endpoint=False)
     phi = jnp.linspace(0, 2 * jnp.pi / nfp, nphi, endpoint=False)
-    phi2d, theta2d = jnp.meshgrid(phi, theta, indexing="xy")
     poloidal_modes = jnp.arange(mpol + 1)
     toroidal_modes = jnp.arange(-ntor, ntor + 1)
-    angle = (
-        poloidal_modes[None, :, None, None] * theta2d[None, None, :, :]
-        - toroidal_modes[:, None, None, None] * nfp * phi2d[None, None, :, :]
-    )
-    return jnp.sum(
-        cosine_coefficients[:, :, None, None] * jnp.cos(angle)
-        + sine_coefficients[:, :, None, None] * jnp.sin(angle),
-        axis=(0, 1),
-    )
+    # Re((c - i s) exp(i (m theta - n nfp phi))) = c cos(...) + s sin(...).
+    coefficients = cosine_coefficients - 1j * sine_coefficients
+    poloidal_basis = jnp.exp(1j * theta[:, None] * poloidal_modes[None, :])
+    toroidal_basis = jnp.exp(-1j * (toroidal_modes[:, None] * nfp) * phi[None, :])
+    return jnp.real(poloidal_basis @ (coefficients.T @ toroidal_basis))
 
 
 @partial(jax.jit, static_argnames=("ntheta", "mpol", "ntor", "newton_iterations"))

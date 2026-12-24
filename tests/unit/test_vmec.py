@@ -448,3 +448,164 @@ def test_vmex_problem_guards(fake_vmex, monkeypatch):
     )
     with pytest.raises(ImportError, match="implicit, optimize"):
         bridge._import_vmex()
+
+
+# --- Hoisted sampler, factored reconstruction parity, and boundary AD ---------------------
+
+
+def _make_solution(kind, *, nphi, asymmetric=False, order="r2", etabar=-0.9, delta=None):
+    if kind == "qs":
+        rs, zc = ([0.0, 0.005], [0.0, 0.01]) if asymmetric else ([0.0, 0.0], [0.0, 0.0])
+        kw = dict(rc=[1.0, 0.045], rs=rs, zc=zc, zs=[0.0, -0.045], nfp=3, etabar=etabar)
+        return nax.Qsc(**kw, nphi=nphi, order=order)
+    kw = dict(rc=[1.0, 0.0, -0.2], zs=[0.0, 0.0, 0.35], nfp=1, B0_vals=[1.0, 0.1])
+    return nax.Qic(
+        **kw, d_svals=[0.0, 1.08, 0.26, 0.46], delta=delta, omn_method="buffer", nphi=nphi
+    )
+
+
+def _reference_surface(solution, radius, theta, phi0):
+    """Independent per-array reference using jnp.interp (QS) or rfft (QI)."""
+
+    period = 2 * jnp.pi / solution.inputs.axis.nfp
+    if solution.qi is None:
+        wrapped = jnp.mod(phi0, period)
+        ext = jnp.concatenate((solution.phi, jnp.asarray(period)[None]))
+        sample = lambda v: jnp.interp(wrapped, ext, jnp.concatenate((v, v[:1])))  # noqa: E731
+    else:
+        nphi, modes = solution.inputs.nphi, jnp.arange(solution.inputs.nphi // 2 + 1)
+        phase = jnp.exp(1j * ((2 * jnp.pi / period) * (phi0 - solution.phi[0]))[..., None] * modes)
+        sample = lambda v: jnp.real((phase * jnp.where(modes == 0, 1, 2) / nphi) @ jnp.fft.rfft(v))  # noqa: E731
+    X, Y, Z = bridge._displacements(solution, radius, theta, sample)
+    g = solution.geometry
+    dR, dphi, dZ = (
+        X * sample(g.normal_cylindrical[:, k])
+        + Y * sample(g.binormal_cylindrical[:, k])
+        + Z * sample(g.tangent_cylindrical[:, k])
+        for k in range(3)
+    )
+    aR = sample(solution.R0)
+    R, Z_cyl = jnp.hypot(aR + dR, dphi), sample(solution.Z0) + dZ
+    return R, Z_cyl, phi0 + jnp.arctan2(dphi, aR + dR), (X, Y, Z)
+
+
+def _reference_reconstruct(c, s, *, ntheta, nphi, nfp, mpol, ntor):
+    phi2d, th2d = jnp.meshgrid(
+        jnp.linspace(0, 2 * jnp.pi / nfp, nphi, endpoint=False),
+        jnp.linspace(0, 2 * jnp.pi, ntheta, endpoint=False),
+        indexing="xy",
+    )
+    ang = (
+        jnp.arange(mpol + 1)[None, :, None, None] * th2d
+        - jnp.arange(-ntor, ntor + 1)[:, None, None, None] * nfp * phi2d
+    )
+    return jnp.sum(
+        c[:, :, None, None] * jnp.cos(ang) + s[:, :, None, None] * jnp.sin(ang), axis=(0, 1)
+    )
+
+
+def test_periodic_linear_sample_knots_jvp_and_one_newton_step():
+    """O(1) periodic gather matches jnp.interp value and JVP on knots, nextafter, and wraps."""
+
+    nphi, nfp = 51, 3
+    period = 2 * np.pi / nfp
+    grid = jnp.arange(nphi, dtype=jnp.float64) * (period / nphi)
+    y = jnp.cos(nfp * grid) + 0.3 * jnp.sin(2 * nfp * grid)
+    ext_g, ext_y = jnp.concatenate((grid, jnp.asarray(period)[None])), jnp.concatenate((y, y[:1]))
+    ref = lambda q: jnp.interp(jnp.mod(q, period), ext_g, ext_y)  # noqa: E731
+    fast = lambda q: bridge._periodic_linear_sample(q, grid, y[:, None], period)[..., 0]  # noqa: E731
+
+    g_np = np.asarray(grid)
+    edges = [-1e-16, 0.0, period, -period, 2 * period, period - 1e-16, period + 1e-16]
+    pts = jnp.asarray(
+        np.concatenate((g_np, np.nextafter(g_np, -np.inf), np.nextafter(g_np, np.inf), edges))
+    )
+    ones = jnp.ones_like(pts)
+    for fn_r, fn_f in ((ref, fast), (jax.jit(ref), jax.jit(fast))):
+        vr, dvr = jax.jvp(fn_r, (pts,), (ones,))
+        vf, dvf = jax.jvp(fn_f, (pts,), (ones,))
+        np.testing.assert_allclose(vf, vr, atol=1e-14, rtol=1e-14)
+        np.testing.assert_allclose(dvf, dvr, atol=1e-12, rtol=1e-12)
+
+    sol, r, ntheta = qa_solution(nphi=nphi, asymmetric=True), jnp.asarray(0.02), 16
+    theta = jnp.linspace(0, 2 * jnp.pi, ntheta, endpoint=False)[:, None]
+    phi0 = jnp.broadcast_to(sol.phi - sol.phi[0], (ntheta, nphi))
+    ref_phi, ref_dphi = jax.jvp(
+        lambda p: _reference_surface(sol, r, theta, p)[2], (phi0,), (jnp.ones_like(phi0),)
+    )
+    _, _, actual_phi0, _ = nax.uniform_cylindrical_surface(
+        sol, r, ntheta=ntheta, newton_iterations=1
+    )
+    np.testing.assert_allclose(actual_phi0, phi0 - (ref_phi - phi0) / ref_dphi, atol=1e-14)
+
+
+@pytest.mark.parametrize(
+    ("kind", "ntheta", "nphi", "asymmetric", "order"),
+    (
+        ("qs", 16, 24, True, "r1"),
+        ("qs", 16, 25, False, "r2"),
+        ("qs", 15, 25, True, "r2"),
+        ("qs", 15, 25, False, "r3"),
+        ("qi", 16, 25, False, "r1"),
+        ("qi", 15, 25, False, "r1"),
+    ),
+)
+def test_vmec_boundary_matches_reference_even_and_odd_grids(kind, ntheta, nphi, asymmetric, order):
+    """Hoisted sampler and factored reconstruction match reference sums on even/odd grids."""
+
+    mpol, ntor, radius = 5, 5, 0.015
+    sol = _make_solution(kind, nphi=nphi, asymmetric=asymmetric, order=order)
+    b = nax.vmec_boundary(sol, radius, ntheta=ntheta, mpol=mpol, ntor=ntor)
+    assert bool(b.toroidal_angle_converged)
+    theta = jnp.linspace(0, 2 * jnp.pi, ntheta, endpoint=False)[:, None]
+    ref_R, ref_Z, ref_phi, ref_xyz = _reference_surface(sol, jnp.asarray(radius), theta, b.phi0)
+    target_phi = jnp.broadcast_to(sol.phi - sol.phi[0], (ntheta, nphi))
+    ref_RBC, ref_RBS = bridge._fft_coefficients(ref_R, mpol, ntor)
+    ref_ZBC, ref_ZBS = bridge._fft_coefficients(ref_Z, mpol, ntor)
+    kw = dict(ntheta=ntheta, nphi=nphi, nfp=sol.inputs.axis.nfp, mpol=mpol, ntor=ntor)
+    rec_R = _reference_reconstruct(ref_RBC, ref_RBS, **kw)
+    rec_Z = _reference_reconstruct(ref_ZBC, ref_ZBS, **kw)
+    disp = bridge.frenet_displacements(sol, jnp.asarray(radius), theta, b.phi0)
+    for a, e in (
+        (b.R, ref_R),
+        (b.Z, ref_Z),
+        (b.RBC, ref_RBC),
+        (b.RBS, ref_RBS),
+        (b.ZBC, ref_ZBC),
+        (b.ZBS, ref_ZBS),
+        (b.maximum_toroidal_angle_residual, jnp.max(jnp.abs(ref_phi - target_phi))),
+        (b.maximum_R_reconstruction_error, jnp.max(jnp.abs(rec_R - ref_R))),
+        (b.maximum_Z_reconstruction_error, jnp.max(jnp.abs(rec_Z - ref_Z))),
+        *zip(disp, ref_xyz, strict=True),
+    ):
+        np.testing.assert_allclose(a, e, atol=1e-13, rtol=1e-13, equal_nan=False)
+
+
+def test_vmec_boundary_gradients_and_vmap_for_qs_and_qi():
+    """vmec_boundary supports jit, vmap, and central-FD-verified gradients for QS and QI."""
+
+    eps, r0, radii = 1e-6, jnp.asarray(0.015), jnp.array([0.012, 0.015, 0.018])
+    for kind, key, extra, p0 in (
+        ("qs", "etabar", {"asymmetric": True}, jnp.asarray(-0.9)),
+        ("qi", "delta", {}, jnp.asarray(0.2 * jnp.pi)),
+    ):
+        build = lambda r, p, k=kind, param=key, ex=extra: nax.vmec_boundary(  # noqa: E731
+            _make_solution(k, nphi=25, **ex, **{param: p}), r, ntheta=16, mpol=5, ntor=5
+        )
+        loss = lambda r, p, f=build: (  # noqa: E731
+            lambda b: (
+                jnp.sum(b.RBC**2 + b.ZBS**2)
+                + 0.1 * jnp.sum(b.RBS**2 + b.ZBC**2)
+                + b.maximum_R_reconstruction_error
+                + b.maximum_Z_reconstruction_error
+            )
+        )(f(r, p))
+        val, (dr, dp) = jax.jit(jax.value_and_grad(loss, argnums=(0, 1)))(r0, p0)
+        assert np.isfinite(float(val))
+        fd_r = (loss(r0 + eps, p0) - loss(r0 - eps, p0)) / (2 * eps)
+        fd_p = (loss(r0, p0 + eps) - loss(r0, p0 - eps)) / (2 * eps)
+        np.testing.assert_allclose([dr, dp], [fd_r, fd_p], rtol=1e-5, atol=1e-8)
+        batched = jax.jit(jax.vmap(lambda r, f=build, p=p0: f(r, p)))(radii)
+        single = build(radii[1], p0)
+        np.testing.assert_allclose(batched.RBC[1], single.RBC, atol=1e-14)
+        np.testing.assert_allclose(batched.ZBS[1], single.ZBS, atol=1e-14)
