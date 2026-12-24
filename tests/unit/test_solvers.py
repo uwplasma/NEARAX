@@ -94,6 +94,52 @@ def test_implicit_linear_solve_value_and_derivatives():
     np.testing.assert_allclose(forward, finite_difference, rtol=1e-8)
 
 
+def test_implicit_linear_solve_multi_rhs_primal_grad_and_bad_column():
+    """2-D (n, k) RHS matches numpy in primal/AD, and one bad column poisons convergence."""
+
+    base = jnp.asarray([[3.0, 0.4, -0.2], [0.1, 2.5, 0.3], [-0.5, 0.2, 1.8]])
+    rhs_pair = jnp.asarray([[1.0, -0.5], [-2.0, 1.2], [0.5, 0.3]])
+    solution, report = implicit_dense_linear_solve(base, rhs_pair)
+    np.testing.assert_allclose(solution, jnp.linalg.solve(base, rhs_pair))
+    assert bool(report.converged) and bool(report.finite) and bool(report.well_conditioned)
+    assert report.relative_residual_norm < 1e-14
+    assert report.residual_norm.shape == ()
+    assert report.relative_residual_norm.shape == ()
+
+    def solve_for(parameter):
+        matrix = base + parameter * jnp.eye(3)
+        scaled_rhs = rhs_pair * jnp.asarray([1.0 + parameter, 1.0 - 0.5 * parameter])
+        return implicit_dense_linear_solve(matrix, scaled_rhs)[0]
+
+    forward = jax.jacfwd(solve_for)(0.3)
+    reverse = jax.jacrev(solve_for)(0.3)
+    step = 1e-6
+    finite_difference = (solve_for(0.3 + step) - solve_for(0.3 - step)) / (2 * step)
+    np.testing.assert_allclose(forward, reverse, rtol=1e-13, atol=1e-15)
+    np.testing.assert_allclose(forward, finite_difference, rtol=1e-8)
+
+    # A tiny unconverged column must fail per-column convergence despite a huge good column.
+    def pair_solve(scale):
+        matrix = jnp.asarray([[1.0, 1.0], [1.0, 1.0 + 1e-12 * scale]])
+        good_col = jnp.asarray([1e8, 1e8])
+        bad_col = jnp.asarray([1e-6, 0.0])
+        return implicit_dense_linear_solve(
+            matrix, jnp.stack((good_col, bad_col), axis=-1), residual_tolerance=1e-8
+        )
+
+    _, good_only_report = implicit_dense_linear_solve(
+        jnp.asarray([[1.0, 1.0], [1.0, 1.0 + 1e-12]]),
+        jnp.asarray([1e8, 1e8]),
+        residual_tolerance=1e-8,
+    )
+    assert bool(good_only_report.converged)
+
+    _, pair_report = pair_solve(1.0)
+    assert not bool(pair_report.converged)
+    assert float(pair_report.relative_residual_norm) > 1e-8
+    assert np.isnan(jax.grad(lambda s: jnp.sum(pair_solve(s)[0][:, 0]))(1.0))
+
+
 def test_singular_linear_solve_poisons_derivative():
     """The derivative through an exactly singular matrix is NaN, not a silent number."""
 
@@ -157,7 +203,9 @@ def test_solver_option_and_shape_guards():
     for matrix, right_hand_side, message in (
         (jnp.ones(2), jnp.ones(2), "square"),
         (jnp.ones((2, 3)), jnp.ones(2), "square"),
-        (jnp.eye(2), jnp.ones((2, 1)), "right_hand_side"),
+        (jnp.eye(2), jnp.ones((2, 0)), "right_hand_side"),
+        (jnp.eye(2), jnp.ones((3, 2)), "right_hand_side"),
+        (jnp.eye(2), jnp.ones((2, 1, 1)), "right_hand_side"),
         (jnp.eye(2), jnp.ones(3), "right_hand_side"),
     ):
         with pytest.raises(ValueError, match=message):

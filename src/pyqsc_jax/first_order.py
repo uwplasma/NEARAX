@@ -100,24 +100,44 @@ def sigma_residual(
     return sigma_equation(sigma, iota, inputs=inputs, geometry=geometry)
 
 
+def _sigma_equation_terms(
+    inputs: NearAxisInputs | QiInputs, geometry: AxisGeometry
+) -> tuple[jax.Array, ArrayLike, jax.Array, jax.Array]:
+    """Return ``(helicity_nfp, window, static_term, forcing)`` invariant during sigma solves."""
+
+    eta_over_curvature_squared, window = _shape_and_window(inputs, geometry)
+    helicity_nfp = geometry.frame_helicity * inputs.spsi * inputs.sG * inputs.axis.nfp
+    static_term = eta_over_curvature_squared**2 + 1
+    G0_over_B0 = inputs.sG * geometry.abs_G0_over_B0
+    forcing = (
+        2
+        * eta_over_curvature_squared
+        * (-inputs.spsi * geometry.torsion + inputs.I2 / inputs.B0)
+        * G0_over_B0
+    )
+    return helicity_nfp, window, static_term, forcing
+
+
+def _sigma_equation_from_terms(
+    sigma: jax.Array,
+    iota: jax.Array,
+    d_d_varphi: jax.Array,
+    terms: tuple[jax.Array, ArrayLike, jax.Array, jax.Array],
+) -> jax.Array:
+    helicity_nfp, window, static_term, forcing = terms
+    return d_d_varphi @ sigma + (iota + helicity_nfp) * window * (static_term + sigma**2) - forcing
+
+
 def sigma_equation(
     sigma: ArrayLike, iota: ArrayLike, *, inputs: NearAxisInputs, geometry: AxisGeometry
 ) -> jax.Array:
     """Periodic sigma equation for explicit sigma, iota, and inputs."""
 
-    sigma = jnp.asarray(sigma)
-    iota = jnp.asarray(iota)
-    helicity = geometry.frame_helicity * inputs.spsi * inputs.sG
-    iotaN = iota + helicity * inputs.axis.nfp
-    eta_over_curvature_squared, window = _shape_and_window(inputs, geometry)
-    G0_over_B0 = inputs.sG * geometry.abs_G0_over_B0
-    return (
-        geometry.d_d_varphi @ sigma
-        + iotaN * window * (eta_over_curvature_squared**2 + 1 + sigma**2)
-        - 2
-        * eta_over_curvature_squared
-        * (-inputs.spsi * geometry.torsion + inputs.I2 / inputs.B0)
-        * G0_over_B0
+    return _sigma_equation_from_terms(
+        jnp.asarray(sigma),
+        jnp.asarray(iota),
+        geometry.d_d_varphi,
+        _sigma_equation_terms(inputs, geometry),
     )
 
 
@@ -131,11 +151,16 @@ def solve_sigma(
 
     initial_state = jnp.full((inputs.nphi,), inputs.sigma0)
     initial_state = initial_state.at[0].set(0.0)
-    residual_function = lambda state: sigma_residual(  # noqa: E731
-        state, inputs=inputs, geometry=geometry
-    )
+    weights = _origin_weights(inputs, geometry)
+    terms = _sigma_equation_terms(inputs, geometry)
+    d_d_varphi = geometry.d_d_varphi
+
+    def residual_function(state: jax.Array) -> jax.Array:
+        sigma = sigma_from_state(state, inputs.sigma0, weights)
+        return _sigma_equation_from_terms(sigma, state[0], d_d_varphi, terms)
+
     state, report = implicit_dense_root(residual_function, initial_state, options=root_options)
-    sigma = sigma_from_state(state, inputs.sigma0, _origin_weights(inputs, geometry))
+    sigma = sigma_from_state(state, inputs.sigma0, weights)
     return sigma, state[0], report
 
 
@@ -218,7 +243,13 @@ def first_order_solution(
 
     p = X1s**2 + X1c**2 + Y1s**2 + Y1c**2
     q = X1s * Y1c - X1c * Y1s
-    elongation = (p + jnp.sqrt(p**2 - 4 * q**2)) / (2 * jnp.abs(q))
+    a = X1s**2 + X1c**2 - Y1s**2 - Y1c**2
+    b = 2 * (X1s * Y1s + X1c * Y1c)
+    is_zero = (a == 0) & (b == 0)
+    discriminant = jnp.where(
+        is_zero, 0.0, jnp.hypot(jnp.where(is_zero, 1.0, a), jnp.where(is_zero, 0.0, b))
+    )
+    elongation = (p + discriminant) / (2 * jnp.abs(q))
     mean_elongation = jnp.sum(elongation * geometry.d_l_d_phi) / jnp.sum(geometry.d_l_d_phi)
 
     grad_B_axis_cylindrical = _assemble_gradient(
