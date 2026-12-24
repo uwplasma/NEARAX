@@ -5,7 +5,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-import pyqsc_jax as qsc
+import nearax as nax
 
 RADIUS = 0.005
 NPHI = 61
@@ -14,12 +14,12 @@ MPOL = 12
 NTOR = 14
 SAVE_OUTPUT = True
 SHOW_FIGURE = False
-VMEC_INPUT = Path("examples/output/input.pyqsc_jax_qa")
+VMEC_INPUT = Path("examples/output/input.nearax_qa")
 FIGURE_OUTPUT = Path("examples/output/13_vmec_export.png")
 
-solution = qsc.Qsc(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3, etabar=-0.9, nphi=NPHI, order="r2")
+solution = nax.Qsc(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3, etabar=-0.9, nphi=NPHI, order="r2")
 print("Writing the fixed-boundary VMEC input...")
-export = qsc.to_vmec(solution, VMEC_INPUT, r=RADIUS, ntheta=NTHETA, mpol=MPOL, ntor=NTOR)
+export = nax.to_vmec(solution, VMEC_INPUT, r=RADIUS, ntheta=NTHETA, mpol=MPOL, ntor=NTOR)
 boundary = export.boundary
 print("input:", export.path)
 print("conversion seconds (compile + first execution):", export.conversion_seconds)

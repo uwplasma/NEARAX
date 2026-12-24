@@ -8,17 +8,12 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 
-from pyqsc_jax.first_order import solve
-from pyqsc_jax.geometry import Axis
-from pyqsc_jax.models import NearAxisSolution
-from pyqsc_jax.solvers import implicit_dense_root
-from pyqsc_jax.vmec import (
-    VmecExport,
-    _displacements,
-    _fft_coefficients,
-    uniform_cylindrical_surface,
-)
-from pyqsc_jax.vmec import to_vmec as export_to_vmec
+from nearax.first_order import solve
+from nearax.geometry import Axis
+from nearax.models import NearAxisSolution
+from nearax.solvers import implicit_dense_root
+from nearax.vmec import VmecExport, _displacements, _fft_coefficients, uniform_cylindrical_surface
+from nearax.vmec import to_vmec as export_to_vmec
 
 ArrayLike = Any
 
@@ -26,7 +21,7 @@ ArrayLike = Any
 class near_axis:  # noqa: N801
     """ESSOS adapter for a stellarator-symmetric near-axis field.
 
-    The canonical API is :func:`pyqsc_jax.solve`; this class delegates all
+    The canonical API is :func:`nearax.solve`; this class delegates all
     physics to it and keeps ESSOS's mutable ``x``/``dofs`` facade (ordered
     ``rc, zs, etabar``), pyQSC-style flat attributes and the historical
     ``(sample, ..., component)`` ordering of ``B_axis``/``grad_B_axis``. The
@@ -526,7 +521,7 @@ class near_axis:  # noqa: N801
             colorbar.ax.set_title(r"$|B|$ [T]")
             ax.grid(False)
         if axis_equal:
-            from pyqsc_jax.plotting import set_axes_equal
+            from nearax.plotting import set_axes_equal
 
             set_axes_equal(ax, x, y, z)
         if show:

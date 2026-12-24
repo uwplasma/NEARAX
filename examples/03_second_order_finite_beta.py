@@ -4,8 +4,8 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-import pyqsc_jax as qsc
-from pyqsc_jax.plotting import plot_b20
+import nearax as nax
+from nearax.plotting import plot_b20
 
 NPHI = 61
 SAVE_OUTPUT = True
@@ -15,7 +15,7 @@ OUTPUT = Path("examples/output/03_second_order_finite_beta.png")
 print("Solving the finite-pressure, zero-current stellarator...")
 # Stellarator database configuration 52521 (Curvo et al. 2025,
 # https://stellarator.physics.wisc.edu/app/plot/52521).
-solution = qsc.Qsc(
+solution = nax.Qsc(
     rc=[1.0, -0.5415884, 0.029195854, 0.0048646266],
     zs=[0.0, -0.57113713, 0.029922731, 0.0041398546],
     nfp=4,

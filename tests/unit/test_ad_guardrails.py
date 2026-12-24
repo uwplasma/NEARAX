@@ -9,17 +9,17 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import pyqsc_jax as qsc
-import pyqsc_jax.plasma as qp
-from pyqsc_jax.geometry import _qi_axis, compute_axis_geometry
-from pyqsc_jax.solvers import (
+import nearax as nax
+import nearax.plasma as qp
+from nearax.geometry import _qi_axis, compute_axis_geometry
+from nearax.solvers import (
     RootSolveOptions,
     _gate_tangent,
     dense_newton_root,
     implicit_dense_linear_solve,
     implicit_dense_root,
 )
-from pyqsc_jax.spectral import differentiation_matrix
+from nearax.spectral import differentiation_matrix
 
 
 def _central_difference(function, value, step=1e-5):
@@ -47,7 +47,7 @@ def test_geometry_inflection_point_preserves_primal_and_finite_ad():
     assert np.isnan(geom.torsion[0])
 
     # Degenerate zero-radius axis keeps NaN curvature (primal parity with linalg.norm).
-    degenerate = compute_axis_geometry(qsc.Axis(rc=[0.0], zs=[0.0]), nphi=5)
+    degenerate = compute_axis_geometry(nax.Axis(rc=[0.0], zs=[0.0]), nphi=5)
     assert np.all(np.isnan(degenerate.curvature))
 
     def combined_observable(z):
@@ -75,7 +75,7 @@ def test_geometry_inflection_point_preserves_primal_and_finite_ad():
 
 @pytest.fixture(scope="module")
 def finite_current_solution():
-    return qsc.Qsc(
+    return nax.Qsc(
         rc=(1.0, 0.09),
         zs=(0.0, -0.09),
         nfp=1,
@@ -103,7 +103,7 @@ def test_plasma_gradient_finite_current_does_not_leak_zero_current_nan(finite_cu
 
     def scaled_gradient(scale):
         solution = replace(base, iotaN=jnp.asarray(0.0), X1c=base.X1c * scale)
-        return qsc.plasma_gradient_on_axis(
+        return nax.plasma_gradient_on_axis(
             solution, formal_radius=0.05, angular_resolution=8
         ).gradient_frenet[2, 1, 2]
 
@@ -117,7 +117,7 @@ def test_plasma_gradient_finite_current_does_not_leak_zero_current_nan(finite_cu
     def batched_component(scale, current, iota_n):
         inputs = replace(base.inputs, I2=current)
         solution = replace(base, inputs=inputs, iotaN=iota_n, X1c=base.X1c * scale)
-        return qsc.plasma_gradient_on_axis(
+        return nax.plasma_gradient_on_axis(
             solution, formal_radius=0.05, angular_resolution=8
         ).gradient_frenet[2, 1, 2]
 
@@ -142,14 +142,14 @@ def test_plasma_gradient_lasym_guard_at_zero_current_and_parity_at_finite_curren
     )
     assert bool(asymmetric_zero.lasym)
     with pytest.raises(ValueError, match="stellarator-symmetric"):
-        qsc.plasma_gradient_on_axis(asymmetric_zero, formal_radius=0.05, angular_resolution=8)
+        nax.plasma_gradient_on_axis(asymmetric_zero, formal_radius=0.05, angular_resolution=8)
     with pytest.raises(ValueError, match="stellarator-symmetric"):
         qp.zero_current_gradient(asymmetric_zero, jnp.zeros((7, 3)), formal_radius=0.05)
 
     # Under jit, invalid asymmetric zero-current returns NaN instead of a wrong number.
     traced_zero = jax.jit(
         lambda sol: (
-            qsc.plasma_gradient_on_axis(
+            nax.plasma_gradient_on_axis(
                 sol, formal_radius=0.05, angular_resolution=8
             ).gradient_frenet
         )
@@ -170,7 +170,7 @@ def test_plasma_gradient_lasym_guard_at_zero_current_and_parity_at_finite_curren
     )(1.0)
     grad_asym = jax.jit(
         jax.grad(
-            lambda s: qsc.plasma_gradient_on_axis(
+            lambda s: nax.plasma_gradient_on_axis(
                 replace(asymmetric_current, X1c=asymmetric_current.X1c * s),
                 formal_radius=0.05,
                 angular_resolution=8,
@@ -185,7 +185,7 @@ def test_plasma_gradient_lasym_guard_at_zero_current_and_parity_at_finite_curren
     assert not bool(symmetric_zero.lasym)
     val_sym, grad_sym = jax.jit(
         jax.value_and_grad(
-            lambda radius: qsc.plasma_gradient_on_axis(
+            lambda radius: nax.plasma_gradient_on_axis(
                 symmetric_zero, formal_radius=radius, angular_resolution=8
             ).gradient_frenet[2, 1, 1]
         )

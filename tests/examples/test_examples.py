@@ -35,7 +35,7 @@ def check_database(path):
     import jax
     import numpy as np
 
-    from pyqsc_jax import Qsc
+    from nearax import Qsc
 
     def loss(eta, b2c):
         return (

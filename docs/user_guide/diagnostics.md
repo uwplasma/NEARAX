@@ -6,7 +6,7 @@ At second order, the Mercier terms, the total field jet and the singular radius 
 computed by `solve`. They are computed when first read:
 
 ```python
-solution = qsc.Qsc(..., order="r2")
+solution = nax.Qsc(..., order="r2")
 solution.r_singularity        # runs singularity_diagnostics(solution)
 solution.grad_grad_B_axis     # runs total_field_jet(solution)
 solution.DMerc_times_r2       # runs mercier_diagnostics(solution)
@@ -29,13 +29,13 @@ solution.
 
 | function | returns | page |
 |---|---|---|
-| {func}`~pyqsc_jax.total_field_jet` | {class}`~pyqsc_jax.FieldJet`: field, gradient, Hessian, Maxwell residuals, $L_{\nabla\nabla B}$ | {doc}`../theory/field_jet` |
-| {func}`~pyqsc_jax.singularity_diagnostics` | {class}`~pyqsc_jax.SingularityDiagnostics`: $r_\mathrm{sing}(\varphi)$, angle, residual, determinant coefficients | {doc}`../theory/field_jet` |
-| {func}`~pyqsc_jax.mercier_diagnostics` | {class}`~pyqsc_jax.MercierDiagnostics` | {doc}`../theory/field_jet` |
-| {func}`~pyqsc_jax.b20_diagnostics` | {class}`~pyqsc_jax.B20Diagnostics`: norms, spectrum, tail ratio | {doc}`../theory/field_jet` |
-| {func}`~pyqsc_jax.optimize_B2c`, {func}`~pyqsc_jax.optimal_B2c_value` | exact $B_{2c}$ minimizing the $B_{20}$ variance | {doc}`../theory/field_jet` |
-| {func}`~pyqsc_jax.second_order_residuals` | the four second-order equations evaluated independently | {doc}`../theory/second_order` |
-| {func}`~pyqsc_jax.plasma_field_on_axis`, {func}`~pyqsc_jax.plasma_gradient_on_axis`, {func}`~pyqsc_jax.plasma_hessian_on_axis` | plasma field jet and external target | {doc}`../theory/plasma_field` |
+| {func}`~nearax.total_field_jet` | {class}`~nearax.FieldJet`: field, gradient, Hessian, Maxwell residuals, $L_{\nabla\nabla B}$ | {doc}`../theory/field_jet` |
+| {func}`~nearax.singularity_diagnostics` | {class}`~nearax.SingularityDiagnostics`: $r_\mathrm{sing}(\varphi)$, angle, residual, determinant coefficients | {doc}`../theory/field_jet` |
+| {func}`~nearax.mercier_diagnostics` | {class}`~nearax.MercierDiagnostics` | {doc}`../theory/field_jet` |
+| {func}`~nearax.b20_diagnostics` | {class}`~nearax.B20Diagnostics`: norms, spectrum, tail ratio | {doc}`../theory/field_jet` |
+| {func}`~nearax.optimize_B2c`, {func}`~nearax.optimal_B2c_value` | exact $B_{2c}$ minimizing the $B_{20}$ variance | {doc}`../theory/field_jet` |
+| {func}`~nearax.second_order_residuals` | the four second-order equations evaluated independently | {doc}`../theory/second_order` |
+| {func}`~nearax.plasma_field_on_axis`, {func}`~nearax.plasma_gradient_on_axis`, {func}`~nearax.plasma_hessian_on_axis` | plasma field jet and external target | {doc}`../theory/plasma_field` |
 
 `singularity_diagnostics` takes `angular_resolution` (256) and `newton_iterations` (8);
 `b20_diagnostics` takes the power `smooth_maximum_power` (16) of its smooth maximum. The

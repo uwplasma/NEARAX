@@ -7,10 +7,10 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import pyqsc_jax as qsc
+import nearax as nax
 from fixtures import CONFIGURATIONS, solve_configuration
-from pyqsc_jax.near_axis import near_axis
-from pyqsc_jax.plotting import surface_coordinates
+from nearax.near_axis import near_axis
+from nearax.plotting import surface_coordinates
 
 
 def b20_residual(etabar):
@@ -22,7 +22,7 @@ def test_second_order_equations_are_satisfied():
 
     for name in ("qa", "finite_pressure_current"):
         solution = solve_configuration(name, nphi=31)
-        residuals = qsc.second_order_residuals(solution)
+        residuals = nax.second_order_residuals(solution)
         report = solution.linear_report
         assert bool(report.converged) and bool(report.finite) and bool(report.well_conditioned)
         assert report.relative_residual_norm < 3e-14
@@ -43,7 +43,7 @@ def test_qh_untwisting_preserves_second_order_harmonic_norm():
         rtol=2e-13,
         atol=2e-13,
     )
-    assert qsc.second_order_residuals(solution).maximum_absolute < 2e-11
+    assert nax.second_order_residuals(solution).maximum_absolute < 2e-11
 
 
 def test_second_order_resolution_convergence():

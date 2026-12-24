@@ -6,9 +6,9 @@ from dataclasses import dataclass, replace
 import jax
 import jax.numpy as jnp
 
-from pyqsc_jax.models import LinearSolveReport, NearAxisSolution, SecondOrderData
-from pyqsc_jax.solvers import _gate_tangent, _infinity_norm, implicit_dense_linear_solve
-from pyqsc_jax.spectral import _untwist
+from nearax.models import LinearSolveReport, NearAxisSolution, SecondOrderData
+from nearax.solvers import _gate_tangent, _infinity_norm, implicit_dense_linear_solve
+from nearax.spectral import _untwist
 
 MU0 = 4e-7 * jnp.pi
 
@@ -371,7 +371,7 @@ def _finalize_second_order(
     solution = replace(first_order, second_order=second_order)
     if not attach_diagnostics:
         return solution
-    from pyqsc_jax.diagnostics import mercier_diagnostics, singularity_diagnostics, total_field_jet
+    from nearax.diagnostics import mercier_diagnostics, singularity_diagnostics, total_field_jet
 
     return replace(
         solution,

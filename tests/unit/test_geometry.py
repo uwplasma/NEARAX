@@ -5,8 +5,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from pyqsc_jax import Axis
-from pyqsc_jax.geometry import _qi_axis, compute_axis_geometry, evaluate_axis
+from nearax import Axis
+from nearax.geometry import _qi_axis, compute_axis_geometry, evaluate_axis
 
 
 def test_axis_coefficients_are_normalized_and_round_trip():
@@ -112,8 +112,8 @@ def test_degenerate_axis_is_flagged_and_inputs_are_validated():
 
 def test_signed_qi_frame_and_boozer_map():
     """Plunk QI axis with inflections at zero and pi, sampled off the zeros."""
-    from pyqsc_jax.geometry import _axis_geometry
-    from pyqsc_jax.spectral import fourier_interpolate
+    from nearax.geometry import _axis_geometry
+    from nearax.spectral import fourier_interpolate
 
     axis = _qi_axis(rc=[1, 0, 0], zs=[0, 0, 0.35], nfp=1, even_mode=2, odd_mode=1)
     geom = _axis_geometry(axis, 151, qi_field=lambda x: 1 + 0.1 * jnp.cos(x))
@@ -131,7 +131,7 @@ def test_signed_qi_frame_and_boozer_map():
 
 
 def test_qi_axis_and_field_gradient():
-    from pyqsc_jax.geometry import _axis_geometry
+    from nearax.geometry import _axis_geometry
 
     def observable(x):
         axis = Axis(rc=[1, 0, -0.2], zs=jnp.array([0, 0, x[0]]))
@@ -146,7 +146,7 @@ def test_qi_axis_and_field_gradient():
 
 
 def test_qi_grid_and_map_validity():
-    from pyqsc_jax.geometry import _axis_geometry
+    from nearax.geometry import _axis_geometry
 
     axis = Axis(rc=[1, 0, -0.2], zs=[0, 0, 0.35])
     for n, shift in [(60, 1 / 3), (61, 0), (61, 0.5)]:
@@ -162,8 +162,8 @@ def test_qi_grid_and_map_validity():
 
 def test_shifted_boozer_map_with_sine_field():
     """Integrate dvarphi/(1 + a sin(nfp varphi)) by the tangent half-angle substitution."""
-    from pyqsc_jax.geometry import _qi_map
-    from pyqsc_jax.spectral import periodic_grid
+    from nearax.geometry import _qi_map
+    from nearax.spectral import periodic_grid
 
     a, nfp = 0.13, 5
     period = 2 * jnp.pi / nfp
@@ -189,7 +189,7 @@ def test_qi_axis_has_both_inflections_and_traced_free_modes():
     np.testing.assert_array_equal(build(axis.rc).rc, axis.rc)
 
     def observable(x):
-        from pyqsc_jax.geometry import _axis_geometry
+        from nearax.geometry import _axis_geometry
 
         g = _axis_geometry(build(x), 61, qi_field=lambda a: 1 + 0.1 * jnp.cos(3 * a))
         return g.varphi[13] + g.curvature[10] + g.normal_cylindrical[-7, 0]

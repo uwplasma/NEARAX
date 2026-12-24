@@ -5,8 +5,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-import pyqsc_jax as qsc
-from pyqsc_jax.plotting import plot_surface_3d, surface_normal_field_error
+import nearax as nax
+from nearax.plotting import plot_surface_3d, surface_normal_field_error
 
 # Landreman & Sengupta (2019), section 5.1 (pyQSC "r2 section 5.1").
 RADIUS = 0.08
@@ -15,7 +15,7 @@ SAVE_OUTPUT = True
 SHOW_FIGURE = False
 OUTPUT = Path("examples/output/15_surface_coloring.png")
 
-solution = qsc.Qsc(
+solution = nax.Qsc(
     rc=[1.0, 0.155, 0.0102],
     zs=[0.0, 0.154, 0.0111],
     nfp=2,

@@ -8,9 +8,9 @@ from pathlib import Path
 
 import jax
 
-from pyqsc_jax import Qsc
+from nearax import Qsc
 
-_USAGE = "Usage: pyqsc-jax case.toml"
+_USAGE = "Usage: nearax case.toml"
 
 
 def _number(value):

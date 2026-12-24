@@ -12,9 +12,9 @@ from dataclasses import replace
 import jax
 import jax.numpy as jnp
 
-from pyqsc_jax.models import NearAxisSolution, ThirdOrderData
-from pyqsc_jax.second_order import MU0
-from pyqsc_jax.spectral import _untwist
+from nearax.models import NearAxisSolution, ThirdOrderData
+from nearax.second_order import MU0
+from nearax.spectral import _untwist
 
 
 def _flux_constraint(solution: NearAxisSolution) -> jax.Array:

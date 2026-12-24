@@ -12,7 +12,7 @@ Z(\phi) &= \sum_{n\ge 0}\left[Z_{cn}\cos(n n_\mathrm{fp}\phi) + Z_{sn}\sin(n n_\
 \end{aligned}
 $$
 
-{class}`~pyqsc_jax.Axis` stores `rc, rs, zc, zs` padded to a common length; the packed
+{class}`~nearax.Axis` stores `rc, rs, zc, zs` padded to a common length; the packed
 degree-of-freedom vector is ordered `rc, rs, zc, zs`. A stellarator-symmetric axis has
 `rs = zc = 0`, which is not assumed by the geometry.
 
@@ -62,7 +62,7 @@ respect to $\varphi$ use the Fourier collocation matrix $D_\phi$ of Weideman and
 
 ### Signed frame for quasi-isodynamic axes
 
-{func}`pyqsc_jax.Qic` assumes simple curvature zeros at the start and midpoint of a field
+{func}`nearax.Qic` assumes simple curvature zeros at the start and midpoint of a field
 period. For a stellarator-symmetric axis, the acceleration at either point is radial and
 equals $R'' - R$, with derivatives taken in cylindrical angle. It is set to zero at both
 points by solving
@@ -140,5 +140,5 @@ where $I$ is the covariant poloidal field (toroidal current) in the pyQSC normal
 
 The field component comes first. pyQSC's historical $(\mathbf n,\mathbf b,\mathbf t)$
 Hessian with derivative indices first is `field_jet.hessian_frenet`; the ESSOS adapter
-{class}`pyqsc_jax.near_axis.near_axis` keeps the historical component-first, sample-last
+{class}`nearax.near_axis.near_axis` keeps the historical component-first, sample-last
 layouts.

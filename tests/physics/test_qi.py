@@ -9,8 +9,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import pyqsc_jax as qsc
-from pyqsc_jax.plotting import surface_field_strength
+import nearax as nax
+from nearax.plotting import surface_field_strength
 
 BUFFER = dict(
     rc=[1.0, 0.0, -0.2],
@@ -34,7 +34,7 @@ CASES = pytest.mark.parametrize("case", [BUFFER, NON_ZONE], ids=["buffer", "non-
 def test_plunk_landreman_helander_2019_transform():
     """PLH 2019 sec. 8.2: iota = 0.716646377954308 on the 151-point shifted grid."""
 
-    solution = qsc.Qic(**BUFFER)
+    solution = nax.Qic(**BUFFER)
     np.testing.assert_allclose(solution.iota, 0.716646377954308, rtol=1e-12)
     assert solution.helicity == -1
 
@@ -44,9 +44,9 @@ def test_flux_area_and_transform_for_all_signs(case):
     """X1c Y1s - X1s Y1c = sG spsi Bbar/B0, and iota is odd in each of the two signs."""
 
     case = case | {"nphi": 101}
-    reference = qsc.Qic(**case)
+    reference = nax.Qic(**case)
     for sG, spsi in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
-        s = qsc.Qic(**case, sG=sG, spsi=spsi)
+        s = nax.Qic(**case, sG=sG, spsi=spsi)
         area = sG * spsi * case["B0_vals"][0] / s.B0
         np.testing.assert_allclose(s.X1c * s.Y1s - s.X1s * s.Y1c, area, rtol=1e-12)
         untwisted = s.X1c_untwisted * s.Y1s_untwisted - s.X1s_untwisted * s.Y1c_untwisted
@@ -61,18 +61,18 @@ def test_current_and_flux_reversal(case):
     """Reversing theta negates I2, spsi and iota; the current alone changes |iota|."""
 
     case = case | {"nphi": 101}
-    forward = qsc.Qic(**case, I2=0.05)
-    backward = qsc.Qic(**case, I2=-0.05, spsi=-1)
+    forward = nax.Qic(**case, I2=0.05)
+    backward = nax.Qic(**case, I2=-0.05, spsi=-1)
     np.testing.assert_allclose(backward.iota, -forward.iota, rtol=1e-11)
     np.testing.assert_allclose(backward.elongation, forward.elongation, rtol=1e-10)
-    assert abs(qsc.Qic(**case, I2=-0.05).iota - forward.iota) > 1e-3
+    assert abs(nax.Qic(**case, I2=-0.05).iota - forward.iota) > 1e-3
 
 
 @CASES
 def test_published_sigma_equation_and_initial_value(case):
     """Sigma equation of PLH 2019 (sec. 7) with alpha' taken from the returned field-line label."""
 
-    s = qsc.Qic(**case, I2=0.02, sigma0=0.1, nphi=201)
+    s = nax.Qic(**case, I2=0.02, sigma0=0.1, nphi=201)
     b, slope = s.B0 / case["B0_vals"][0], s.iotaN - s.d_d_varphi @ s.alpha
     drive = 2 * b * s.d_bar**2 * (0.02 / case["B0_vals"][0] - s.torsion) * s.G0 / s.B0
     residual = s.d_d_varphi @ s.sigma + slope * (1 + s.sigma**2 + (b * s.d_bar**2) ** 2) - drive
@@ -86,7 +86,7 @@ def test_published_sigma_equation_and_initial_value(case):
 def test_field_is_omnigenous_outside_the_buffers():
     """|B| - B0 on a field line is odd about the minimum there, so well widths are equal."""
 
-    s = qsc.Qic(**BUFFER, delta=0.5)
+    s = nax.Qic(**BUFFER, delta=0.5)
     y = s.varphi - jnp.pi
     label = s.alpha - s.iotaN * y
     inside = jnp.abs(y) < jnp.pi - 0.5
@@ -104,7 +104,7 @@ def test_field_is_omnigenous_outside_the_buffers():
 def test_buffered_solution_and_vacuum_gradient_converge():
     """iota converges faster than second order; grad B becomes trace-free and symmetric."""
 
-    solutions = [qsc.Qic(**BUFFER, nphi=n) for n in (51, 101, 201, 401)]
+    solutions = [nax.Qic(**BUFFER, nphi=n) for n in (51, 101, 201, 401)]
     iota = np.array([s.iota for s in solutions])
     errors = np.abs(iota[:3] - iota[3])
     assert np.all(errors[1:] < errors[:-1] / 4) and errors[2] < 1e-7
@@ -155,7 +155,7 @@ def _field_line_transform(s):
 def test_several_field_periods(omn_method, nfp, rc2, zs2, d_bar):
     """iota equals the field-line rotation, and |B| is omnigenous in each of the nfp wells."""
 
-    s = qsc.Qic(
+    s = nax.Qic(
         rc=[1.0, 0.0, rc2, 0.0],
         zs=[0.0, 0.0, zs2, 0.0],
         nfp=nfp,
@@ -183,7 +183,7 @@ def _iota(x, case):
     names = dict(rc=x[:7], zs=x[7:20], B0_vals=x[20:22], d_svals=x[22:26])
     scalars = dict(d_over_curvature=x[26], delta=x[27], sigma0=x[28], I2=x[29])
     fixed = {name: case[name] for name in ("omn_method", "k_buffer") if name in case}
-    return qsc.Qic(**names, **scalars, **fixed, nphi=61).iota
+    return nax.Qic(**names, **scalars, **fixed, nphi=61).iota
 
 
 @CASES
@@ -210,7 +210,7 @@ def test_transform_derivatives_match_finite_differences(case):
 @pytest.mark.parametrize(
     "overrides,message",
     [
-        ({"root_options": qsc.RootSolveOptions(max_steps=1)}, "sigma equation"),
+        ({"root_options": nax.RootSolveOptions(max_steps=1)}, "sigma equation"),
         ({"d_svals": [0.0, 0.1, 0.9]}, "d/curvature"),
         ({"d_svals": [0.0]}, "d/curvature"),
         ({"B0_vals": [1.0, 1.1]}, "B0 must be positive"),
@@ -223,9 +223,9 @@ def test_failures_raise_eagerly_and_are_nan_under_transformations(overrides, mes
 
     case = BUFFER | {"nphi": 61} | overrides
     with pytest.raises(ValueError, match=message):
-        qsc.Qic(**case)
+        nax.Qic(**case)
     zs, field = jnp.array(case["zs"]), jnp.array(case["B0_vals"])
-    function = lambda z, b: qsc.Qic(**(case | {"zs": z, "B0_vals": b})).iota  # noqa: E731
+    function = lambda z, b: nax.Qic(**(case | {"zs": z, "B0_vals": b})).iota  # noqa: E731
     value, gradient = jax.jit(jax.value_and_grad(function, argnums=(0, 1)))(zs, field)
     assert jnp.isnan(value) and all(jnp.isnan(g).any() for g in gradient)
     value, tangent = jax.jvp(function, (zs, field), (jnp.ones_like(zs), jnp.ones_like(field)))
@@ -241,8 +241,8 @@ def test_inputs_and_unsupported_outputs_are_rejected():
         ({"inflection_modes": (1, 2)}, "even and odd"),
     ):
         with pytest.raises(ValueError, match=message):
-            qsc.Qic(**(BUFFER | overrides))
-    solution = qsc.Qic(**BUFFER, nphi=61)
+            nax.Qic(**(BUFFER | overrides))
+    solution = nax.Qic(**BUFFER, nphi=61)
     assert solution.order == "r1" and not solution.lasym
     assert not hasattr(solution, "etabar")
 
@@ -255,10 +255,10 @@ def test_exported_boundary_encloses_the_flux_tube_volume(case):
     """
 
     radius = 0.02
-    s = qsc.Qic(**case, nphi=201)
+    s = nax.Qic(**case, nphi=201)
     errors = []
     for mpol, ntor in ((4, 12), (8, 60)):
-        b = qsc.vmec_boundary(s, radius, ntheta=40, mpol=mpol, ntor=ntor)
+        b = nax.vmec_boundary(s, radius, ntheta=40, mpol=mpol, ntor=ntor)
         assert bool(b.toroidal_angle_converged)
         m, n = np.arange(mpol + 1), np.arange(-ntor, ntor + 1)
         theta, phi = 2 * np.pi * np.arange(32) / 32, 2 * np.pi * np.arange(256) / 256
@@ -276,7 +276,7 @@ def test_exported_boundary_encloses_the_flux_tube_volume(case):
 def test_vmec_input_of_a_quasi_isodynamic_field(tmp_path):
     """PHIEDGE = pi r^2 Bbar, CURTOR = 2 pi r^2 I2 / mu0 and zero pressure."""
 
-    export = qsc.to_vmec(qsc.Qic(**BUFFER, nphi=61, I2=0.05), tmp_path / "input.qi", r=0.02)
+    export = nax.to_vmec(nax.Qic(**BUFFER, nphi=61, I2=0.05), tmp_path / "input.qi", r=0.02)
     assert not export.lasym and export.pressure_axis == 0
     np.testing.assert_allclose((export.phiedge, export.curtor), (4e-4 * np.pi, 100.0), rtol=1e-12)
     assert "omn_method = buffer" in export.path.read_text()

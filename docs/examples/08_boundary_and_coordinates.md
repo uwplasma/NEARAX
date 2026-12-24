@@ -1,7 +1,7 @@
 # Boundary through the ESSOS adapter
 
 Builds a second-order field with the pyQSC-style adapter
-`pyqsc_jax.near_axis.near_axis` and evaluates a boundary at $r = 0.05$ m with
+`nearax.near_axis.near_axis` and evaluates a boundary at $r = 0.05$ m with
 `get_boundary`, which returns Cartesian coordinates and the cylindrical radius
 ({doc}`../user_guide/interfaces`).
 

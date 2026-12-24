@@ -81,7 +81,7 @@ $n_\phi$ collocation points: a dense $2n_\phi\times 2n_\phi$ system $Au = b$ who
 blocks combine $D_\varphi$ with diagonal couplings. It is assembled from vectorized blocks
 (no loop over rows). $Y_{2s}$ and $Y_{2c}$ follow from the area constraints.
 
-{func}`~pyqsc_jax.second_order_residuals` evaluates all four equations above directly from
+{func}`~nearax.second_order_residuals` evaluates all four equations above directly from
 the solved coefficients, independently of the matrix assembly. For section 5.1 of
 {cite:t}`landreman2019highorder` at $n_\phi = 61$ the largest residual is
 {{ ls51_r2_residual }}.
@@ -92,7 +92,7 @@ The matrix is LU-factored once (`jax.scipy.linalg.lu_factor`). The same factors 
 primal solve, the transposed solve of reverse mode, and a Hager-Higham estimate of the
 1-norm condition number {cite}`higham1988fortran`. SOLVAX's `linear_solve` attaches the
 implicit rules, so derivatives differentiate $Au = b$, not the factorization. The
-{class}`~pyqsc_jax.LinearSolveReport` records the absolute and relative residual, the
+{class}`~nearax.LinearSolveReport` records the absolute and relative residual, the
 condition estimate (and the exact one only with `diagnostics=True`), and three flags:
 `finite`, `converged` (relative residual $\le 10^{-11}$) and `well_conditioned` (estimate
 $\le 10^{12}$). Derivatives are NaN when `converged` is false. The system becomes

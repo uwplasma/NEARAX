@@ -4,8 +4,8 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-import pyqsc_jax as qsc
-from pyqsc_jax.plotting import plot_axis
+import nearax as nax
+from nearax.plotting import plot_axis
 
 RC = [1.0, 0.265]
 ZS = [0.0, -0.21]
@@ -17,7 +17,7 @@ SHOW_FIGURE = False
 OUTPUT = Path("examples/output/02_first_order_qh.png")
 
 print("Solving first-order QH configuration...")
-solution = qsc.Qsc(rc=RC, zs=ZS, nfp=NFP, etabar=ETABAR, nphi=NPHI, order="r1")
+solution = nax.Qsc(rc=RC, zs=ZS, nfp=NFP, etabar=ETABAR, nphi=NPHI, order="r1")
 print("iota:", float(solution.iota))
 print("iota_N:", float(solution.iotaN))
 print("frame helicity:", int(solution.helicity))

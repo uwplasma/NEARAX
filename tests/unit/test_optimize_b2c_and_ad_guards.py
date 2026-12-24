@@ -11,20 +11,20 @@ import jax.scipy.linalg as jsl
 import numpy as np
 import pytest
 
-import pyqsc_jax as qsc
-from pyqsc_jax import diagnostics as diagnostics_module
-from pyqsc_jax.diagnostics import _safe_complex_abs
-from pyqsc_jax.first_order import (
+import nearax as nax
+from nearax import diagnostics as diagnostics_module
+from nearax.diagnostics import _safe_complex_abs
+from nearax.first_order import (
     _origin_weights,
     first_order_solution,
     sigma_from_state,
     sigma_residual,
     solve_sigma,
 )
-from pyqsc_jax.geometry import _axis_geometry, _qi_axis
-from pyqsc_jax.models import QiInputs
-from pyqsc_jax.second_order import _safe_sqrt, solve_second_order
-from pyqsc_jax.solvers import implicit_dense_root
+from nearax.geometry import _axis_geometry, _qi_axis
+from nearax.models import QiInputs
+from nearax.second_order import _safe_sqrt, solve_second_order
+from nearax.solvers import implicit_dense_root
 
 # Trailing zero modes keep nfourier=5 uniform so Qsc shares JIT caches across QS configs.
 QA_PARAMS = dict(
@@ -77,7 +77,7 @@ QI_BUFFER = dict(
 )
 
 
-def _reference_optimize_B2c(solution: qsc.NearAxisSolution):
+def _reference_optimize_B2c(solution: nax.NearAxisSolution):
     """Independent 3-solve reference for B2c elimination using solve_second_order."""
 
     def with_b2c(b2c):
@@ -107,11 +107,11 @@ def _reference_optimize_B2c(solution: qsc.NearAxisSolution):
 
 
 @partial(jax.jit, static_argnames=("use_fast",))
-def _opt_b2c_primal_and_grad(sol: qsc.NearAxisSolution, *, use_fast: bool):
+def _opt_b2c_primal_and_grad(sol: nax.NearAxisSolution, *, use_fast: bool):
     def fn(etabar, sigma, iotaN):
         s = replace(sol, inputs=replace(sol.inputs, etabar=etabar), sigma=sigma, iotaN=iotaN)
         if use_fast:
-            res = qsc.optimize_B2c(s)
+            res = nax.optimize_B2c(s)
             loss = res.B2c_optimal + res.diagnostics.weighted_l2 + res.diagnostics.smooth_maximum
             aux = (
                 res.B2c_optimal,
@@ -123,11 +123,11 @@ def _opt_b2c_primal_and_grad(sol: qsc.NearAxisSolution, *, use_fast: bool):
                 res.solution.Y20,
                 res.affine_reconstruction_error,
                 res.solution.linear_report.converged,
-                qsc.second_order_residuals(res.solution).maximum_absolute,
+                nax.second_order_residuals(res.solution).maximum_absolute,
             )
             return loss, aux
         opt_sol, b2c_opt, intercept, response, denom = _reference_optimize_B2c(s)
-        diag = qsc.b20_diagnostics(opt_sol)
+        diag = nax.b20_diagnostics(opt_sol)
         loss = b2c_opt + diag.weighted_l2 + diag.smooth_maximum
         aux = (
             b2c_opt,
@@ -139,7 +139,7 @@ def _opt_b2c_primal_and_grad(sol: qsc.NearAxisSolution, *, use_fast: bool):
             opt_sol.Y20,
             jnp.asarray(0.0),
             opt_sol.linear_report.converged,
-            qsc.second_order_residuals(opt_sol).maximum_absolute,
+            nax.second_order_residuals(opt_sol).maximum_absolute,
         )
         return loss, aux
 
@@ -157,7 +157,7 @@ def _opt_b2c_primal_and_grad(sol: qsc.NearAxisSolution, *, use_fast: bool):
 def test_optimize_B2c_single_lu_matches_reference_primal_and_grad(params):
     """Single-LU optimize_B2c matches independent 3-solve reference in primal, AD, and residuals."""
 
-    sol = qsc.Qsc(**params, order="r2")
+    sol = nax.Qsc(**params, order="r2")
     fast_aux, g_fast = _opt_b2c_primal_and_grad(sol, use_fast=True)
     ref_aux, g_ref = _opt_b2c_primal_and_grad(sol, use_fast=False)
 
@@ -173,7 +173,7 @@ def test_optimize_B2c_single_lu_matches_reference_primal_and_grad(params):
 def test_optimize_B2c_single_lu_count_vmap_r3_and_monkeypatch(monkeypatch):
     """optimize_B2c factors once, supports vmap and r3, and honors _affine_B20 hook."""
 
-    seed = qsc.Qsc(**QA_PARAMS, order="r2")
+    seed = nax.Qsc(**QA_PARAMS, order="r2")
     lu_calls = []
     orig_lu_factor = jsl.lu_factor
 
@@ -182,12 +182,12 @@ def test_optimize_B2c_single_lu_count_vmap_r3_and_monkeypatch(monkeypatch):
         return orig_lu_factor(matrix, *args, **kwargs)
 
     monkeypatch.setattr(jsl, "lu_factor", counting_lu_factor)
-    result = jax.jit(qsc.optimize_B2c)(seed)
+    result = jax.jit(nax.optimize_B2c)(seed)
     monkeypatch.setattr(jsl, "lu_factor", orig_lu_factor)
 
     nphi = QA_PARAMS["nphi"]
     assert lu_calls == [(2 * nphi, 2 * nphi)]
-    np.testing.assert_allclose(result.B2c_optimal, qsc.optimal_B2c_value(seed), rtol=1e-13)
+    np.testing.assert_allclose(result.B2c_optimal, nax.optimal_B2c_value(seed), rtol=1e-13)
 
     # vmap + reverse-mode AD over etabar matches independent 3-solve reference.
     etabars = jnp.asarray([0.58, 0.64, 0.70])
@@ -195,10 +195,10 @@ def test_optimize_B2c_single_lu_count_vmap_r3_and_monkeypatch(monkeypatch):
     def vmap_loss(etabar, *, fast: bool):
         s = replace(seed, inputs=replace(seed.inputs, etabar=etabar))
         if fast:
-            res = qsc.optimize_B2c(s)
+            res = nax.optimize_B2c(s)
             return res.B2c_optimal + res.diagnostics.weighted_l2
         opt_sol, b2c_opt, *_ = _reference_optimize_B2c(s)
-        return b2c_opt + qsc.b20_diagnostics(opt_sol).weighted_l2
+        return b2c_opt + nax.b20_diagnostics(opt_sol).weighted_l2
 
     vals, grads = jax.jit(jax.vmap(jax.value_and_grad(lambda e: vmap_loss(e, fast=True))))(etabars)
     ref_vals, ref_grads = jax.jit(jax.vmap(jax.value_and_grad(lambda e: vmap_loss(e, fast=False))))(
@@ -208,10 +208,10 @@ def test_optimize_B2c_single_lu_count_vmap_r3_and_monkeypatch(monkeypatch):
     np.testing.assert_allclose(grads, ref_grads, rtol=1e-11, atol=1e-11)
 
     # order='r3' recomputation on QA.
-    sol_r3 = qsc.solve_third_order(seed)
+    sol_r3 = nax.solve_third_order(seed)
     sol_r3 = replace(sol_r3, inputs=replace(sol_r3.inputs, order=3))
-    res_r3 = qsc.optimize_B2c(sol_r3)
-    fresh = qsc.solve_third_order(replace(res_r3.solution, third_order=None))
+    res_r3 = nax.optimize_B2c(sol_r3)
+    fresh = nax.solve_third_order(replace(res_r3.solution, third_order=None))
     np.testing.assert_allclose(
         res_r3.solution.flux_constraint_coefficient, fresh.flux_constraint_coefficient, rtol=1e-13
     )
@@ -229,7 +229,7 @@ def test_optimize_B2c_single_lu_count_vmap_r3_and_monkeypatch(monkeypatch):
 
     def optima(x):
         s = replace(seed, inputs=replace(seed.inputs, B2c=x))
-        return jnp.stack([qsc.optimal_B2c_value(s), qsc.optimize_B2c(s).B2c_optimal])
+        return jnp.stack([nax.optimal_B2c_value(s), nax.optimize_B2c(s).B2c_optimal])
 
     np.testing.assert_allclose(jax.jit(jax.jacrev(optima))(jnp.asarray(0.0)), [1.0, 1.0])
 
@@ -289,7 +289,7 @@ def test_exact_circular_cross_section_and_exact_qs_ad_guards():
     """Reverse-mode gradients stay finite at circular cross-sections and B20_anomaly==0."""
 
     # 1. Exact circular cross-section (p^2 == 4 q^2) gave NaN grad on main.
-    circ_r1 = qsc.Qsc(**CIRCULAR_AXIS, etabar=1.0, I2=0.1, order="r1")
+    circ_r1 = nax.Qsc(**CIRCULAR_AXIS, etabar=1.0, I2=0.1, order="r1")
 
     def circular_elongation(etabar):
         inputs = replace(circ_r1.inputs, etabar=etabar)
@@ -304,7 +304,7 @@ def test_exact_circular_cross_section_and_exact_qs_ad_guards():
     np.testing.assert_allclose(grad_elong, 0.0, atol=1e-15)
 
     # 2. Exact QS (B20_anomaly == 0) gave NaN grads in B20_residual and b20_diagnostics on main.
-    base = qsc.Qsc(**CIRCULAR_AXIS, etabar=0.8, I2=0.1, order="r2")
+    base = nax.Qsc(**CIRCULAR_AXIS, etabar=0.8, I2=0.1, order="r2")
 
     def exact_qs_metrics(scale):
         b20 = jnp.full_like(base.B20, 1.0) + scale * jnp.cos(base.varphi)
@@ -322,7 +322,7 @@ def test_exact_circular_cross_section_and_exact_qs_ad_guards():
                 / base.inputs.B0,
             ),
         )
-        diag = qsc.b20_diagnostics(s2)
+        diag = nax.b20_diagnostics(s2)
         return jnp.stack(
             (
                 s2.B20_residual,
@@ -342,7 +342,7 @@ def test_exact_circular_cross_section_and_exact_qs_ad_guards():
     assert np.all(np.isfinite(grads)), f"non-finite exact-QS grads: {grads}"
 
     # Verify smooth_maximum matches unscaled formula on nonzero anomaly (primal and grad).
-    qa = qsc.Qsc(**QA_PARAMS, order="r2")
+    qa = nax.Qsc(**QA_PARAMS, order="r2")
     p = 16
 
     def unscaled_smooth_max(b20):
@@ -352,7 +352,7 @@ def test_exact_circular_cross_section_and_exact_qs_ad_guards():
 
     def guarded_smooth_max(b20):
         s = replace(qa, second_order=replace(qa.second_order, B20=b20))
-        return qsc.b20_diagnostics(s, smooth_maximum_power=p).smooth_maximum
+        return nax.b20_diagnostics(s, smooth_maximum_power=p).smooth_maximum
 
     np.testing.assert_allclose(guarded_smooth_max(qa.B20), unscaled_smooth_max(qa.B20), rtol=1e-14)
     np.testing.assert_allclose(
@@ -360,7 +360,7 @@ def test_exact_circular_cross_section_and_exact_qs_ad_guards():
     )
 
     # 3. iotaN == 0 with p2 == 0 must stay honest NaN (0/0), never silently overridden to 0.
-    zero_iota = qsc.Qsc(**CIRCULAR_AXIS, etabar=0.8, I2=0.0, p2=0.0, order="r2")
+    zero_iota = nax.Qsc(**CIRCULAR_AXIS, etabar=0.8, I2=0.0, p2=0.0, order="r2")
     assert np.isnan(zero_iota.beta_1s)
     assert np.isnan(zero_iota.DGeod_times_r2)
 
@@ -371,7 +371,7 @@ def test_ad_safe_helpers_preserve_nan_and_negative_inputs():
     # 1. End-to-end failed/NaN Qsc solves must report NaN B20_residual (never 0.0).
     for overrides in (dict(B2c=float("nan")), dict(p2=float("nan")), dict(etabar=0.0)):
         params = dict(rc=(1.0, 0.09), zs=(0.0, -0.09), nfp=2, etabar=0.95, nphi=15) | overrides
-        bad_sol = qsc.Qsc(**params, order="r2")
+        bad_sol = nax.Qsc(**params, order="r2")
         assert np.isnan(bad_sol.B20_residual)
 
     # 2. _safe_sqrt preserves NaN and negative inputs in both primal and gradient.
@@ -392,7 +392,7 @@ def test_ad_safe_helpers_preserve_nan_and_negative_inputs():
         assert np.isnan(g_re) and np.isnan(g_im)
 
     # 4. B20_residual, smooth_maximum, and fourier_tail_ratio propagate NaN (and inf -> NaN).
-    base = qsc.Qsc(**QA_PARAMS, order="r2")
+    base = nax.Qsc(**QA_PARAMS, order="r2")
     weights = base.geometry.d_l_d_phi
 
     def b20_residual_fn(b20):
@@ -406,7 +406,7 @@ def test_ad_safe_helpers_preserve_nan_and_negative_inputs():
             inputs=replace(base.inputs, B0=B0),
             second_order=replace(base.second_order, B20=b20),
         )
-        d = qsc.b20_diagnostics(s)
+        d = nax.b20_diagnostics(s)
         return (
             d.weighted_l2,
             d.smooth_maximum,
@@ -438,14 +438,14 @@ def test_ad_safe_helpers_preserve_nan_and_negative_inputs():
     nan_sol = replace(
         base, second_order=replace(base.second_order, B20=b20_nan, X20=base.X20.at[0].set(jnp.nan))
     )
-    jet = qsc.total_field_jet(nan_sol)
+    jet = nax.total_field_jet(nan_sol)
     assert np.isnan(jet.grad_grad_B_inverse_scale_length_vs_varphi[0])
-    sing = qsc.singularity_diagnostics(nan_sol)
+    sing = nax.singularity_diagnostics(nan_sol)
     assert np.isinf(sing.r_singularity_vs_varphi[0])
     assert np.isinf(sing.residual_norm_vs_varphi[0])
 
     # 6. First-order hypot elongation propagates NaN in primal and gradient.
-    r1 = qsc.Qsc(**CIRCULAR_AXIS, etabar=1.0, I2=0.1, order="r1")
+    r1 = nax.Qsc(**CIRCULAR_AXIS, etabar=1.0, I2=0.1, order="r1")
 
     def elong_from_sigma(sigma):
         sol = first_order_solution(r1.inputs, r1.geometry, sigma, r1.iota, r1.root_report)

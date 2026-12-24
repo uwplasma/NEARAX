@@ -11,14 +11,14 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import pyqsc_jax as qsc
-import pyqsc_jax.vmec as bridge
+import nearax as nax
+import nearax.vmec as bridge
 from fixtures import solve_configuration
-from pyqsc_jax.near_axis import near_axis
+from nearax.near_axis import near_axis
 
 
 def qa_solution(*, nphi: int = 61, asymmetric: bool = False):
-    return qsc.Qsc(
+    return nax.Qsc(
         rc=[1.0, 0.045],
         rs=[0.0, 0.005] if asymmetric else [0.0, 0.0],
         zc=[0.0, 0.01] if asymmetric else [0.0, 0.0],
@@ -35,7 +35,7 @@ def test_surface_matches_independent_per_point_root_solve():
 
     field = near_axis(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3, etabar=-0.9, nphi=31, order="r2")
     old_R, old_Z, old_phi0 = field.Frenet_to_cylindrical(0.01, ntheta=8)
-    new_R, new_Z, new_phi0, residual = qsc.uniform_cylindrical_surface(
+    new_R, new_Z, new_phi0, residual = nax.uniform_cylindrical_surface(
         field.solution, 0.01, ntheta=8
     )
 
@@ -48,7 +48,7 @@ def test_surface_matches_independent_per_point_root_solve():
 def test_vmec_boundary_reconstructs_the_surface():
     """The fitted (mpol, ntor) boundary reproduces R and Z of the near-axis surface to 5e-6."""
 
-    boundary = qsc.vmec_boundary(qa_solution(), 0.03, ntheta=40, mpol=12, ntor=14)
+    boundary = nax.vmec_boundary(qa_solution(), 0.03, ntheta=40, mpol=12, ntor=14)
 
     assert float(boundary.maximum_toroidal_angle_residual) < 2.0e-15
     assert bool(boundary.toroidal_angle_converged)
@@ -67,8 +67,8 @@ def test_to_vmec_is_deterministic_and_writes_mpol_plus_one(tmp_path):
         ntor=4,
         parameters={"ns_array": [31], "ftol_array": [1e-10], "niter_array": [3000]},
     )
-    export = qsc.to_vmec(solution, tmp_path / "input.a", **options)
-    qsc.to_vmec(solution, tmp_path / "input.b", **options)
+    export = nax.to_vmec(solution, tmp_path / "input.a", **options)
+    nax.to_vmec(solution, tmp_path / "input.b", **options)
     text = export.path.read_text()
 
     assert (
@@ -88,7 +88,7 @@ def test_to_vmec_is_deterministic_and_writes_mpol_plus_one(tmp_path):
 def test_asymmetric_axis_emits_all_four_coefficient_families(tmp_path):
     """A non-stellarator-symmetric axis sets LASYM and writes RBS and ZBC."""
 
-    export = qsc.to_vmec(
+    export = nax.to_vmec(
         qa_solution(nphi=31, asymmetric=True),
         tmp_path / "input.asym",
         r=0.01,
@@ -108,9 +108,9 @@ def test_first_and_third_order_exports_and_finite_beta_profiles(tmp_path):
     """r1 and r3 surfaces export; ntor_max caps ntor; I2 and p2 become CURTOR and AM."""
 
     first_order = solve_configuration("r1_qa", nphi=15, order="r1")
-    assert np.all(np.isfinite(qsc.vmec_boundary(first_order, 0.005, ntheta=8, mpol=3, ntor=2).R))
+    assert np.all(np.isfinite(nax.vmec_boundary(first_order, 0.005, ntheta=8, mpol=3, ntor=2).R))
 
-    export = qsc.to_vmec(
+    export = nax.to_vmec(
         solve_configuration("qa", nphi=15, order="r3"),
         tmp_path / "input.r3",
         r=0.005,
@@ -118,14 +118,14 @@ def test_first_and_third_order_exports_and_finite_beta_profiles(tmp_path):
         mpol=4,
         ntor=4,
         ntor_max=2,
-        parameters=qsc.VmecInputParameters(
+        parameters=nax.VmecInputParameters(
             ns_array=(15,), ftol_array=(1.0e-10,), niter_array=(2000,)
         ),
     )
     assert export.boundary.ntor == 2
 
     solution = solve_configuration("plasma_dominant_channel", nphi=15)
-    export = qsc.to_vmec(solution, tmp_path / "input.plasma", r=0.1, ntheta=10, mpol=4, ntor=2)
+    export = nax.to_vmec(solution, tmp_path / "input.plasma", r=0.1, ntheta=10, mpol=4, ntor=2)
     contents = export.path.read_text(encoding="utf-8")
     # CURTOR = 2 pi I2 r**2 / mu0 and p(axis) = -p2 r**2 for r = 0.1.
     np.testing.assert_allclose(export.curtor, 210000.0)
@@ -138,7 +138,7 @@ def test_current_sign_does_not_depend_on_the_poloidal_orientation(tmp_path):
 
     exports, iotas = [], []
     for spsi in (1, -1):
-        s = qsc.Qsc(
+        s = nax.Qsc(
             rc=[1.0, 0.045],
             zs=[0.0, -0.045],
             nfp=3,
@@ -147,7 +147,7 @@ def test_current_sign_does_not_depend_on_the_poloidal_orientation(tmp_path):
             I2=0.05 * spsi,
             spsi=spsi,
         )
-        exports.append(qsc.to_vmec(s, tmp_path / "input", r=0.02, ntheta=16, mpol=4, ntor=4))
+        exports.append(nax.to_vmec(s, tmp_path / "input", r=0.02, ntheta=16, mpol=4, ntor=4))
         iotas.append(s.iota)
     np.testing.assert_allclose(iotas[1], -iotas[0], rtol=1e-12)
     for export in exports:
@@ -180,7 +180,7 @@ def test_to_vmec_rejects_bad_controls_without_writing(tmp_path):
         ({"ns_array": (15,), "ftol_array": (1.0e-10,), "niter_array": (0,)}, "iteration"),
     ):
         with pytest.raises(ValueError, match=message):
-            qsc.VmecInputParameters(**kwargs)
+            nax.VmecInputParameters(**kwargs)
 
     solution = qa_solution(nphi=15)
     for kwargs, message in (
@@ -201,11 +201,11 @@ def test_to_vmec_rejects_bad_controls_without_writing(tmp_path):
     ):
         options = {"r": 0.01, "ntheta": 8, "mpol": 3, "ntor": 2, **kwargs}
         with pytest.raises(ValueError, match=message):
-            qsc.to_vmec(solution, tmp_path / "input.invalid", **options)
+            nax.to_vmec(solution, tmp_path / "input.invalid", **options)
 
     output = tmp_path / "input.unconverged"
     with pytest.raises(RuntimeError, match="no VMEC input was written"):
-        qsc.to_vmec(qa_solution(), output, r=0.03, ntheta=40, mpol=12, ntor=14, newton_iterations=1)
+        nax.to_vmec(qa_solution(), output, r=0.03, ntheta=40, mpol=12, ntor=14, newton_iterations=1)
     assert not output.exists()
 
 
@@ -310,7 +310,7 @@ def make_problem(solution=None, **kwargs):
         "qs_surfaces": (0.5, 1.0),
         **kwargs,
     }
-    return qsc.to_vmex_problem(
+    return nax.to_vmex_problem(
         solution if solution is not None else qa_solution(nphi=15),
         **{name: value for name, value in options.items() if value is not None},
     )
@@ -334,7 +334,7 @@ def test_vmex_problem_builds_in_memory_and_exposes_quantities(fake_vmex):
     # Quasisymmetry is measured by default, except for a quasi-isodynamic solution.
     assert make_problem(qs_surfaces=None).qs_surfaces == (0.25, 0.5, 0.75, 1.0)
     axis, field = dict(rc=[1.0, 0.0, -0.2], zs=[0.0, 0.0, 0.35]), dict(B0_vals=[1.0, 0.1])
-    qi = qsc.Qic(**axis, **field, d_svals=[0.0, 1.08, 0.26, 0.46], omn_method="buffer", nphi=51)
+    qi = nax.Qic(**axis, **field, d_svals=[0.0, 1.08, 0.26, 0.46], omn_method="buffer", nphi=51)
     assert make_problem(qi, qs_surfaces=None).qs_surfaces == ()
 
     asymmetric = make_problem(qa_solution(nphi=15, asymmetric=True), qs_surfaces=())
@@ -352,12 +352,12 @@ def test_vmex_signs_follow_the_handedness_of_the_solution(fake_vmex, sG, spsi):
     """
 
     kwargs = dict(rc=[1.0, 0.265], zs=[0.0, -0.21], nfp=4, etabar=-2.25, nphi=31)
-    solution = qsc.Qsc(**kwargs, sG=sG, spsi=spsi)
+    solution = nax.Qsc(**kwargs, sG=sG, spsi=spsi)
     problem = make_problem(solution)
     quantities = problem.quantities()
     np.testing.assert_allclose(quantities.iota, -sG * spsi * quantities.iota_vmec)
     # Reversing theta maps the (m, n) coefficient to (m, -n) and changes the sign of the sines.
-    reference, step = make_problem(qsc.Qsc(**kwargs)).boundary, sG * spsi
+    reference, step = make_problem(nax.Qsc(**kwargs)).boundary, sG * spsi
     for actual, expected, sign in (
         (problem.boundary.RBC, reference.RBC, 1),
         (problem.boundary.ZBS, reference.ZBS, step),
@@ -379,7 +379,7 @@ def test_vmex_parameter_remap_is_traceable(fake_vmex):
     assert float(problem.quantities().thermal_energy) > 0
 
     def objective(etabar):
-        candidate = qsc.solve(
+        candidate = nax.solve(
             axis=solution.inputs.axis,
             etabar=etabar,
             B0=solution.inputs.B0,
@@ -390,7 +390,7 @@ def test_vmex_parameter_remap_is_traceable(fake_vmex):
             order="r2",
         )
         parameters = problem.parameters_for(candidate, radius=0.018)
-        return qsc.vmex_radial_quantities(problem, parameters).magnetic_well
+        return nax.vmex_radial_quantities(problem, parameters).magnetic_well
 
     value, derivative = jax.value_and_grad(objective)(solution.inputs.etabar)
     assert np.isfinite(float(value)) and np.isfinite(float(derivative))
@@ -423,7 +423,7 @@ def test_vmex_problem_guards(fake_vmex, monkeypatch):
         make_problem(newton_iterations=1)
 
     problem = make_problem()
-    changed = qsc.Qsc(rc=[1.0, 0.02], zs=[0.0, -0.02], nfp=2, etabar=-0.9, nphi=15, order="r2")
+    changed = nax.Qsc(rc=[1.0, 0.02], zs=[0.0, -0.02], nfp=2, etabar=-0.9, nphi=15, order="r2")
     with pytest.raises(ValueError, match="field periods"):
         problem.parameters_for(changed)
 

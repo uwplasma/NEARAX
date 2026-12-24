@@ -1,4 +1,4 @@
-"""pyQSC_JAX-specific nonlinear solver policy and reports."""
+"""NEARAX-specific nonlinear solver policy and reports."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -9,7 +9,7 @@ import jax.numpy as jnp
 import jax.scipy.linalg as jsl
 from solvax import linear_solve, root_solve
 
-from pyqsc_jax.models import LinearSolveReport, RootSolveReport
+from nearax.models import LinearSolveReport, RootSolveReport
 
 ArrayLike = Any
 

@@ -11,11 +11,11 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import pyqsc_jax as qsc
-import pyqsc_jax.vmec as vmec_module
-from pyqsc_jax.near_axis import NearAxisView, near_axis
+import nearax as nax
+import nearax.vmec as vmec_module
+from nearax.near_axis import NearAxisView, near_axis
 
-near_axis_module = importlib.import_module("pyqsc_jax.near_axis")
+near_axis_module = importlib.import_module("nearax.near_axis")
 
 
 @jax.tree_util.register_dataclass
@@ -99,7 +99,7 @@ def fake_vmex(monkeypatch):
 
 
 def _qa_solution(*, nphi: int = 11, sG: int = 1, spsi: int = 1, asymmetric: bool = False):
-    return qsc.Qsc(
+    return nax.Qsc(
         rc=[1.0, 0.045],
         rs=[0.0, 0.005] if asymmetric else [0.0, 0.0],
         zc=[0.0, 0.01] if asymmetric else [0.0, 0.0],
@@ -114,7 +114,7 @@ def _qa_solution(*, nphi: int = 11, sG: int = 1, spsi: int = 1, asymmetric: bool
 
 
 def _qh_solution(*, nphi: int = 11, sG: int = 1, spsi: int = 1):
-    return qsc.Qsc(
+    return nax.Qsc(
         rc=[1.0, 0.265],
         zs=[0.0, -0.21],
         nfp=3,
@@ -139,7 +139,7 @@ def _make_problem(solution=None, **kwargs):
         "qs_surfaces": (0.5, 1.0),
         **kwargs,
     }
-    return qsc.to_vmex_problem(solution if solution is not None else _qa_solution(), **options)
+    return nax.to_vmex_problem(solution if solution is not None else _qa_solution(), **options)
 
 
 def test_near_axis_grad_matches_total_derivative_without_allow_int():
@@ -362,7 +362,7 @@ def test_parameters_for_validates_handedness_helicity_lasym_and_nphi(fake_vmex):
 
     # Traced symmetric remap stays differentiable; traced asymmetry on lasym=False poisons to NaN.
     def sym_objective(etabar):
-        cand = qsc.solve(axis=qa.inputs.axis, etabar=etabar, nphi=11, order="r1")
+        cand = nax.solve(axis=qa.inputs.axis, etabar=etabar, nphi=11, order="r1")
         params = problem.parameters_for(cand)
         return jnp.sum(params.rbc**2)
 
@@ -370,7 +370,7 @@ def test_parameters_for_validates_handedness_helicity_lasym_and_nphi(fake_vmex):
     assert np.isfinite(float(val)) and np.isfinite(float(grad))
 
     def asym_traced(sigma0):
-        cand = qsc.solve(
+        cand = nax.solve(
             axis=qa.inputs.axis, etabar=qa.inputs.etabar, sigma0=sigma0, nphi=11, order="r1"
         )
         return problem.parameters_for(cand).rbc

@@ -20,7 +20,7 @@ is the trace of the normalized ellipse matrix.
 
 The Biot-Savart volume integral needs the current times the volume Jacobian. Expanding
 them separately makes both look singular at $r = 0$. Instead
-{func}`~pyqsc_jax.plasma_current_source` expands the regular weighted current
+{func}`~nearax.plasma_current_source` expands the regular weighted current
 $\mathbf W = \chi\mu_0\mathcal J_r\mathbf J$:
 
 $$
@@ -76,7 +76,7 @@ $$
  - \frac{\kappa(\varphi)\mathbf b(\varphi)}{4|\sin((\varphi' - \varphi)/2)|}\right]d\varphi' .
 $$
 
-{func}`~pyqsc_jax.regularized_axis_integral` evaluates it as follows.
+{func}`~nearax.regularized_axis_integral` evaluates it as follows.
 
 1. The angle is the spectral antiderivative of $d\varphi/d\phi$ (exact increment
    $2\pi/n_\mathrm{fp}$ per period), not the trapezoidal `geometry.varphi`, whose
@@ -167,7 +167,7 @@ $g_{tt} = B_{t,s} - \kappa B_n$, $g_{tn} = B_{n,s} + \kappa B_t - \tau B_b$,
 $g_{tb} = B_{b,s} + \tau B_n$, and $g_{bb} = -g_{tt} - g_{nn}$; the tensor is symmetric
 and trace-free. It is valid for stellarator-symmetric solutions with $I_2 = 0$.
 
-{func}`~pyqsc_jax.plasma_gradient_on_axis` selects (does not sum) the two branches with
+{func}`~nearax.plasma_gradient_on_axis` selects (does not sum) the two branches with
 `I2 == 0`. The retained order changes there, so the gradient jumps as $I_2\to 0$: for
 configuration 52521 at $a =$ {{ db_formal_radius }} m the jump is {{ zero_current_jump }} T/m,
 the full size of the order-$a^2$ gradient. This is a truncation artefact. Hold $I_2$
@@ -181,7 +181,7 @@ projected to STF form and packed as five numbers $(xx, yy, xy, xz, yz)$.
 ## Hessian
 
 Differentiating the singular Biot-Savart kernel through the current region would miss
-local contact terms. {func}`~pyqsc_jax.plasma_hessian_on_axis` instead builds the cubic
+local contact terms. {func}`~nearax.plasma_hessian_on_axis` instead builds the cubic
 interior vector potential $(A_t, A_n, A_b)$ of the elliptical channel in the physical normal
 and binormal distances $(u, v)$ and differentiates it twice. The cubic potential of an
 affine current density $\alpha_nu + \alpha_bv$ has the coefficients $\Phi(\alpha_n,\alpha_b)$ of
@@ -244,7 +244,7 @@ $H^c_{ijk} = H^c_{(ijk)}$, $H^c_{iik} = 0$. For 52521 the symmetry error is
 {{ db_external_hessian_symmetry }} and the trace {{ db_external_hessian_trace }} T/m², both
 set by the resolution of the total Hessian. It is packed as seven numbers
 $(xxx, xxy, xxz, xyy, xyz, yyy, yyz)$; `pack_symmetric_trace_free_rank3` and
-`unpack_symmetric_trace_free_rank3` in `pyqsc_jax.plasma` are inverse to each other.
+`unpack_symmetric_trace_free_rank3` in `nearax.plasma` are inverse to each other.
 `estimated_hessian_remainder` $=\max|H^p|(a/\ell')^2(1 + |\log(a/\ell')|)$, here
 {{ db_hessian_remainder }} T/m², is again an indicator, not a bound.
 

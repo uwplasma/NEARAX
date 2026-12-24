@@ -4,8 +4,8 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 
-import pyqsc_jax as qsc
-from pyqsc_jax.plotting import plot_axis
+import nearax as nax
+from nearax.plotting import plot_axis
 
 RC = [1.0, 0.045]
 ZS = [0.0, -0.045]
@@ -17,7 +17,7 @@ SHOW_FIGURE = False
 OUTPUT = Path("examples/output/01_first_order_qa.png")
 
 print("Solving first-order QA configuration...")
-solution = qsc.Qsc(rc=RC, zs=ZS, nfp=NFP, etabar=ETABAR, nphi=NPHI, order="r1")
+solution = nax.Qsc(rc=RC, zs=ZS, nfp=NFP, etabar=ETABAR, nphi=NPHI, order="r1")
 print("iota:", float(solution.iota))
 print("sigma residual:", float(solution.root_report.residual_norm))
 print("axis length [m]:", float(solution.axis_length))

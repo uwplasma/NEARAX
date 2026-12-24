@@ -5,8 +5,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from pyqsc_jax.near_axis import near_axis
-from pyqsc_jax.plotting import set_axes_equal
+from nearax.near_axis import near_axis
+from nearax.plotting import set_axes_equal
 
 RC = [1.0, 0.155, 0.0102]
 ZS = [0.0, 0.154, 0.0111]

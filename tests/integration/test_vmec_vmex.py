@@ -1,6 +1,6 @@
 """Optional equilibrium-code integration: frozen VMEC output, live VMEC, and live VMEX.
 
-Live runs are skipped unless ``PYQSC_VMEC_EXECUTABLE`` or ``PYQSC_RUN_VMEX=1`` is set.
+Live runs are skipped unless ``NEARAX_VMEC_EXECUTABLE`` or ``NEARAX_RUN_VMEX=1`` is set.
 """
 
 from __future__ import annotations
@@ -16,10 +16,10 @@ import numpy as np
 import pytest
 from scipy.io import netcdf_file
 
-import pyqsc_jax as qsc
+import nearax as nax
 from fixtures import solve_configuration
 
-RUN_VMEX = os.environ.get("PYQSC_RUN_VMEX") == "1"
+RUN_VMEX = os.environ.get("NEARAX_RUN_VMEX") == "1"
 REFERENCE_DIRECTORY = Path(__file__).resolve().parents[1] / "reference" / "vmec"
 
 
@@ -51,7 +51,7 @@ def test_frozen_vmec_wout_recovers_near_axis_iota():
         "fsql": 2.402075927993851e-11,
         "pressure_axis": 0.0,
     }
-    raw = os.getenv("PYQSC_VMEC_REFERENCE")
+    raw = os.getenv("NEARAX_VMEC_REFERENCE")
     if raw:
         wout = Path(raw)
         assert (
@@ -59,7 +59,7 @@ def test_frozen_vmec_wout_recovers_near_axis_iota():
             == "0bbbb1e7681462aec1c6b726edc8d20dc1c18ce00116174159ae330d7ee73835"
         )
         assert _read_vmec_result(wout) == expected
-    solution = qsc.Qsc(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3, etabar=-0.9, nphi=121, order="r2")
+    solution = nax.Qsc(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3, etabar=-0.9, nphi=121, order="r2")
     relative_iota_error = abs(expected["iota_axis"] - float(solution.iota)) / abs(
         float(solution.iota)
     )
@@ -72,11 +72,11 @@ def test_frozen_vmec_wout_recovers_near_axis_iota():
 def test_local_vmec_rerun_when_executable_is_requested(tmp_path):
     """A fresh VMEC run of the exported r = 0.0025 QA boundary converges to the near-axis iota."""
 
-    executable = os.environ.get("PYQSC_VMEC_EXECUTABLE")
+    executable = os.environ.get("NEARAX_VMEC_EXECUTABLE")
     if not executable:
-        pytest.skip("Set PYQSC_VMEC_EXECUTABLE to rerun the fixed-boundary VMEC case.")
-    solution = qsc.Qsc(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3, etabar=-0.9, nphi=121, order="r2")
-    qsc.to_vmec(
+        pytest.skip("Set NEARAX_VMEC_EXECUTABLE to rerun the fixed-boundary VMEC case.")
+    solution = nax.Qsc(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3, etabar=-0.9, nphi=121, order="r2")
+    nax.to_vmec(
         solution,
         tmp_path / "input.qa_r0025",
         r=0.0025,
@@ -98,11 +98,11 @@ def test_local_vmec_rerun_when_executable_is_requested(tmp_path):
 def test_local_vmec_finite_pressure_zero_current_database_case(tmp_path):
     """A finite-pressure, zero-current database case exported to VMEC keeps pressure and iota."""
 
-    executable = os.environ.get("PYQSC_VMEC_EXECUTABLE")
+    executable = os.environ.get("NEARAX_VMEC_EXECUTABLE")
     if not executable:
-        pytest.skip("Set PYQSC_VMEC_EXECUTABLE to rerun the finite-beta VMEC case.")
+        pytest.skip("Set NEARAX_VMEC_EXECUTABLE to rerun the finite-beta VMEC case.")
     solution = solve_configuration("database_qa_139524", nphi=241, order="r3")
-    export = qsc.to_vmec(
+    export = nax.to_vmec(
         solution,
         tmp_path / "input.qa139524_beta_r0015",
         r=0.0015,
@@ -138,7 +138,7 @@ def test_vmec_namelist_round_trips_through_vmex_parser(tmp_path):
 
     vmex = pytest.importorskip("vmex")
     solution = solve_configuration("r1_qa", nphi=31)
-    export = qsc.to_vmec(solution, tmp_path / "input.mpol", r=0.03, ntheta=16, mpol=4, ntor=4)
+    export = nax.to_vmec(solution, tmp_path / "input.mpol", r=0.03, ntheta=16, mpol=4, ntor=4)
     parsed = vmex.VmecInput.from_file(export.path)
 
     assert parsed.mpol == 5
@@ -149,7 +149,7 @@ def test_vmec_namelist_round_trips_through_vmex_parser(tmp_path):
 def _vmex_problem(solution):
     # The boundary truncation, not the radial grid, sets the error against the near-axis
     # transform: at mpol=3, ntor=2 iota is off by 1.5 %; mpol=5, ntor=4 brings it to 7e-4.
-    return qsc.to_vmex_problem(
+    return nax.to_vmex_problem(
         solution,
         r=0.02,
         ntheta=16,
@@ -167,13 +167,13 @@ def _vmex_problem(solution):
 
 def _magnetic_well_gradient(problem):
     return jax.value_and_grad(
-        lambda parameters: qsc.vmex_radial_quantities(problem, parameters).magnetic_well
+        lambda parameters: nax.vmex_radial_quantities(problem, parameters).magnetic_well
     )(problem.parameters)
 
 
 @pytest.mark.integration
 @pytest.mark.slow
-@pytest.mark.skipif(not RUN_VMEX, reason="Set PYQSC_RUN_VMEX=1 for live VMEX tests.")
+@pytest.mark.skipif(not RUN_VMEX, reason="Set NEARAX_RUN_VMEX=1 for live VMEX tests.")
 def test_vmex_vacuum_profiles_and_implicit_gradient():
     """Live VMEX: axis iota within 0.8 % of near-axis, zero thermal energy, nonzero adjoint."""
 
@@ -192,13 +192,13 @@ def test_vmex_vacuum_profiles_and_implicit_gradient():
 
 @pytest.mark.integration
 @pytest.mark.slow
-@pytest.mark.skipif(not RUN_VMEX, reason="Set PYQSC_RUN_VMEX=1 for live VMEX tests.")
+@pytest.mark.skipif(not RUN_VMEX, reason="Set NEARAX_RUN_VMEX=1 for live VMEX tests.")
 def test_vmex_quasihelical_residual_selects_the_default_helicity():
     """Live VMEX, four-period QH: the residual is small for the default helicity only."""
 
-    solution = qsc.Qsc(rc=[1.0, 0.265], zs=[0.0, -0.21], nfp=4, etabar=-2.25, nphi=41)
+    solution = nax.Qsc(rc=[1.0, 0.265], zs=[0.0, -0.21], nfp=4, etabar=-2.25, nphi=41)
     controls = dict(r=0.03, ntheta=16, mpol=4, ntor=8, ns_array=(11,), ftol=1e-11)
-    problem = qsc.to_vmex_problem(solution, **controls, max_iterations=5000, qs_surfaces=(0.5,))
+    problem = nax.to_vmex_problem(solution, **controls, max_iterations=5000, qs_surfaces=(0.5,))
     default = problem.quantities()
     opposite = replace(problem, helicity_n=-problem.helicity_n).quantities()
     np.testing.assert_allclose(default.iota[0], solution.iota, rtol=0.05)
@@ -208,7 +208,7 @@ def test_vmex_quasihelical_residual_selects_the_default_helicity():
 
 @pytest.mark.integration
 @pytest.mark.slow
-@pytest.mark.skipif(not RUN_VMEX, reason="Set PYQSC_RUN_VMEX=1 for live VMEX tests.")
+@pytest.mark.skipif(not RUN_VMEX, reason="Set NEARAX_RUN_VMEX=1 for live VMEX tests.")
 def test_vmex_finite_beta_profiles():
     """Live VMEX, finite beta: positive thermal energy and nonzero pressure-scale adjoint."""
 
@@ -231,7 +231,7 @@ def test_vmex_finite_beta_profiles():
 
 @pytest.mark.integration
 @pytest.mark.slow
-@pytest.mark.skipif(not RUN_VMEX, reason="Set PYQSC_RUN_VMEX=1 for live VMEX tests.")
+@pytest.mark.skipif(not RUN_VMEX, reason="Set NEARAX_RUN_VMEX=1 for live VMEX tests.")
 def test_qh_magnetic_well_gradient_from_near_axis_inputs():
     """Rebuild both the QH boundary and pressure before every equilibrium solve."""
     import jax.numpy as jnp
@@ -241,7 +241,7 @@ def test_qh_magnetic_well_gradient_from_near_axis_inputs():
 
     # Reverse both near-axis signs. The VMEX bridge exports positive PHIEDGE.
     x = jnp.array([1.569, 0.04, 1.0])
-    problem = qsc.to_vmex_problem(
+    problem = nax.to_vmex_problem(
         solution(x),
         r=float(x[1]),
         ntheta=16,
@@ -269,12 +269,12 @@ def test_qh_magnetic_well_gradient_from_near_axis_inputs():
 
 @pytest.mark.integration
 @pytest.mark.slow
-@pytest.mark.skipif(not RUN_VMEX, reason="Set PYQSC_RUN_VMEX=1 for live VMEX tests.")
+@pytest.mark.skipif(not RUN_VMEX, reason="Set NEARAX_RUN_VMEX=1 for live VMEX tests.")
 def test_qh_released_m1_well_against_vmec(tmp_path):
     """Compare ordinary forward solves. The implicit gradient uses a held m=1 family."""
-    executable = os.environ.get("PYQSC_VMEC_EXECUTABLE")
+    executable = os.environ.get("NEARAX_VMEC_EXECUTABLE")
     if not executable:
-        pytest.skip("Set PYQSC_VMEC_EXECUTABLE to compare the QH magnetic well.")
+        pytest.skip("Set NEARAX_VMEC_EXECUTABLE to compare the QH magnetic well.")
     import vmex
 
     values = []
@@ -283,7 +283,7 @@ def test_qh_released_m1_well_against_vmec(tmp_path):
         solution = solve_configuration("qh", nphi=31, etabar=1.569 + shift, p2=-6e5, sG=-1, spsi=-1)
         name = f"qh{idx}"
         path = tmp_path / f"input.{name}"
-        qsc.to_vmec(
+        nax.to_vmec(
             solution,
             path,
             r=0.04,

@@ -31,7 +31,7 @@ runpy.run_path(str(target), run_name="__main__")
 
 def run(script: Path) -> tuple[bool, str]:
     environment = os.environ.copy()
-    environment.update({"JAX_ENABLE_X64": "1", "MPLBACKEND": "Agg", "PYQSC_RUN_VMEX": "1"})
+    environment.update({"JAX_ENABLE_X64": "1", "MPLBACKEND": "Agg", "NEARAX_RUN_VMEX": "1"})
     with tempfile.TemporaryDirectory() as directory:
         completed = subprocess.run(
             (sys.executable, "-c", RUNNER, str(script)),

@@ -4,20 +4,20 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import pyqsc_jax as qsc
-from pyqsc_jax.first_order import sigma_residual
+import nearax as nax
+from nearax.first_order import sigma_residual
 
-AXIS = qsc.Axis(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3)
+AXIS = nax.Axis(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3)
 
 
 def iota_from_etabar(etabar):
-    return qsc.solve(axis=AXIS, etabar=etabar, nphi=31).iota
+    return nax.solve(axis=AXIS, etabar=etabar, nphi=31).iota
 
 
 def test_sigma_equation_is_solved_to_roundoff():
     """The Riccati sigma equation residual is < 2e-13 and matches the reported norm."""
 
-    solution = qsc.solve(axis=AXIS, etabar=-0.9, nphi=31)
+    solution = nax.solve(axis=AXIS, etabar=-0.9, nphi=31)
     state = solution.sigma.at[0].set(solution.iota)
     residual = sigma_residual(state, inputs=solution.inputs, geometry=solution.geometry)
 
@@ -32,7 +32,7 @@ def test_sigma_equation_is_solved_to_roundoff():
 def test_first_order_flux_surface_area_constraint():
     """X1c Y1s - X1s Y1c = sG spsi (unit toroidal flux per area at O(r))."""
 
-    solution = qsc.solve(axis=AXIS, etabar=-0.9, nphi=31)
+    solution = nax.solve(axis=AXIS, etabar=-0.9, nphi=31)
     area_jacobian = solution.X1c * solution.Y1s - solution.X1s * solution.Y1c
     np.testing.assert_allclose(area_jacobian, solution.inputs.sG * solution.inputs.spsi, rtol=2e-13)
 
@@ -40,7 +40,7 @@ def test_first_order_flux_surface_area_constraint():
 def test_vacuum_field_gradient_is_divergence_and_curl_free():
     """|B_axis| = B0 and grad B on axis is trace-free and symmetric to spectral accuracy."""
 
-    solution = qsc.solve(axis=AXIS, etabar=-0.9, nphi=61)
+    solution = nax.solve(axis=AXIS, etabar=-0.9, nphi=61)
     gradient = solution.grad_B_axis
 
     np.testing.assert_allclose(jnp.linalg.norm(solution.B_axis, axis=-1), solution.inputs.B0)
@@ -67,8 +67,8 @@ def test_iota_derivatives_match_finite_differences():
     np.testing.assert_allclose(batched[1], iota_from_etabar(etabar), rtol=2e-13)
 
     def iota_from_rc1(rc1):
-        axis = qsc.Axis(rc=jnp.array([1.0, rc1]), zs=AXIS.zs, nfp=AXIS.nfp)
-        return qsc.solve(axis=axis, etabar=-0.9, nphi=31).iota
+        axis = nax.Axis(rc=jnp.array([1.0, rc1]), zs=AXIS.zs, nfp=AXIS.nfp)
+        return nax.solve(axis=axis, etabar=-0.9, nphi=31).iota
 
     step = 2e-6
     finite_difference = (iota_from_rc1(0.045 + step) - iota_from_rc1(0.045 - step)) / (2 * step)

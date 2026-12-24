@@ -7,8 +7,8 @@ python -m pip install -e '.[dev,plot]'
 export JAX_ENABLE_X64=1
 python -m pytest                       # everything that needs no optional runtime
 python -m pytest -m "not slow"         # skip the example scripts
-PYQSC_RUN_VMEX=1 python -m pytest tests/integration        # live VMEX
-PYQSC_VMEC_EXECUTABLE=/path/to/xvmec python -m pytest tests/integration   # rerun VMEC
+NEARAX_RUN_VMEX=1 python -m pytest tests/integration        # live VMEX
+NEARAX_VMEC_EXECUTABLE=/path/to/xvmec python -m pytest tests/integration   # rerun VMEC
 ```
 
 The coverage gate is 95%. Run `pytest --collect-only` for the current test inventory.
@@ -54,9 +54,9 @@ predicted $a^4|\log a|$ error, VMEC2000 radius scans and the benchmarks are in
 
 **VMEC.** The QA regression checks the input checksum and compares the computed
 transform with the saved VMEC 9.0 on-axis $\iota$ at $r=0.0025$ m (relative tolerance 0.001).
-Set `PYQSC_VMEC_REFERENCE` to the original NetCDF file to verify its digest and
+Set `NEARAX_VMEC_REFERENCE` to the original NetCDF file to verify its digest and
 compare the saved scalars, including solver status and force residuals, with the raw arrays.
-With `PYQSC_VMEC_EXECUTABLE` set, the vacuum case and a finite-pressure, zero-current
+With `NEARAX_VMEC_EXECUTABLE` set, the vacuum case and a finite-pressure, zero-current
 database case are regenerated and rerun. These tests check solver status and force
 residuals from the new output files.
 

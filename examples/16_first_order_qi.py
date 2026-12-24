@@ -5,8 +5,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-import pyqsc_jax as qsc
-from pyqsc_jax.plotting import surface_field_strength
+import nearax as nax
+from nearax.plotting import surface_field_strength
 
 RC = [1.0, 0.0, -0.2]
 ZS = [0.0, 0.0, 0.35]
@@ -24,7 +24,7 @@ OUTPUT = Path("examples/output/16_first_order_qi.png")
 VMEC_INPUT = Path("examples/output/input.qi")
 
 print("Solving first-order QI configuration...")
-solution = qsc.Qic(
+solution = nax.Qic(
     rc=RC, zs=ZS, B0_vals=B0, d_svals=D_SIN, omn_method="buffer", delta=DELTA, nphi=NPHI
 )
 print("iota:", float(solution.iota))
@@ -32,7 +32,7 @@ print("sigma residual:", float(solution.root_report.residual_norm))
 print("maximum elongation:", float(solution.elongation.max()))
 
 controls = {"ns_array": (16,), "ftol_array": (VMEC_FTOL,), "niter_array": (30000,)}
-export = qsc.to_vmec(
+export = nax.to_vmec(
     solution, VMEC_INPUT, r=VMEC_RADIUS, mpol=6, ntor=24, ntor_max=24, parameters=controls
 )
 print("VMEC input:", export.path)

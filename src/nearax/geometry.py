@@ -7,7 +7,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from pyqsc_jax.spectral import (
+from nearax.spectral import (
     differentiation_matrix,
     fourier_interpolate,
     periodic_antiderivative,

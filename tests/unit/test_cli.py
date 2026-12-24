@@ -8,12 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from pyqsc_jax import Qsc, cli
+from nearax import Qsc, cli
 
 
 def test_toml_matches_python(tmp_path, monkeypatch, capsys):
     path = tmp_path / "case.toml"
-    monkeypatch.setattr(sys, "argv", ["pyqsc-jax", str(path)])
+    monkeypatch.setattr(sys, "argv", ["nearax", str(path)])
     sample = Path(__file__).parents[1] / "data" / "qa.toml"
     readme = (sample.parents[2] / "README.md").read_text()
     assert tomllib.loads(readme.split("```toml")[1].split("```")[0]) == tomllib.loads(
@@ -43,7 +43,7 @@ def test_toml_matches_python(tmp_path, monkeypatch, capsys):
 
 def test_bad_case(tmp_path, monkeypatch):
     path = tmp_path / "bad.toml"
-    monkeypatch.setattr(sys, "argv", ["pyqsc-jax"])
+    monkeypatch.setattr(sys, "argv", ["nearax"])
     with pytest.raises(SystemExit, match="Usage"):
         cli.run()
     sys.argv.append(str(path))
@@ -57,7 +57,7 @@ def test_bad_case(tmp_path, monkeypatch):
 def test_unconverged_case(tmp_path, monkeypatch, capsys):
     path = tmp_path / "case.toml"
     path.write_text("rc = [1]\nzs = [0]")
-    monkeypatch.setattr(sys, "argv", ["pyqsc-jax", str(path)])
+    monkeypatch.setattr(sys, "argv", ["nearax", str(path)])
     report = SimpleNamespace(converged=False, residual_norm=1.0)
     case = SimpleNamespace(
         root_report=report,
@@ -77,7 +77,7 @@ def test_unconverged_case(tmp_path, monkeypatch, capsys):
 
 def test_wrong_types(tmp_path, monkeypatch):
     path = tmp_path / "bad.toml"
-    monkeypatch.setattr(sys, "argv", ["pyqsc-jax", str(path)])
+    monkeypatch.setattr(sys, "argv", ["nearax", str(path)])
     for assignment in (
         'diagnostics = "false"',
         "order = true",
@@ -100,9 +100,9 @@ def test_wrong_types(tmp_path, monkeypatch):
 
 def test_help(monkeypatch, capsys):
     for option in ("-h", "--help"):
-        monkeypatch.setattr(sys, "argv", ["pyqsc-jax", option])
+        monkeypatch.setattr(sys, "argv", ["nearax", option])
         cli.run()
-        assert "Usage: pyqsc-jax case.toml" in capsys.readouterr().out
+        assert "Usage: nearax case.toml" in capsys.readouterr().out
 
 
 def test_cold_finite_beta(tmp_path):
@@ -120,7 +120,7 @@ diagnostics = false
 """)
     case = Qsc(**tomllib.loads(path.read_text()))
     result = subprocess.run(
-        [sys.executable, "-c", "from pyqsc_jax.cli import run; run()", str(path)],
+        [sys.executable, "-c", "from nearax.cli import run; run()", str(path)],
         env=dict(os.environ, JAX_ENABLE_X64="false", PYTHONPATH=str(Path(cli.__file__).parents[1])),
         check=True,
         capture_output=True,
