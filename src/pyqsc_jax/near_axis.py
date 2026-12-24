@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import Any
 
 import jax
@@ -150,6 +151,15 @@ class near_axis:  # noqa: N801
     @x.setter
     def x(self, new_x: ArrayLike) -> None:
         self.dofs = new_x
+
+    def precomputed(self) -> NearAxisView:
+        """Return a read-only pytree view carrying the solved :attr:`solution`.
+
+        Passing the returned :class:`NearAxisView` across ``jax.jit`` boundaries
+        evaluates ESSOS field methods with zero re-solves.
+        """
+
+        return NearAxisView(solution=self.solution, order=self.order)
 
     def _tree_flatten(self):
         children = (
@@ -572,3 +582,47 @@ class near_axis:  # noqa: N801
 
 
 jax.tree_util.register_pytree_node(near_axis, near_axis._tree_flatten, near_axis._tree_unflatten)
+
+
+_FRAME_COMPONENTS: dict[str, tuple[str, int]] = {
+    "normal_R": ("normal_cylindrical", 0),
+    "normal_phi": ("normal_cylindrical", 1),
+    "normal_z": ("normal_cylindrical", 2),
+    "binormal_R": ("binormal_cylindrical", 0),
+    "binormal_phi": ("binormal_cylindrical", 1),
+    "binormal_z": ("binormal_cylindrical", 2),
+}
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True)
+class NearAxisView(near_axis):
+    """Read-only pytree view over a solved :class:`NearAxisSolution` for zero-re-solve JIT."""
+
+    solution: NearAxisSolution
+    order: int | str = field(default="r1", metadata={"static": True})
+
+    def __getattr__(self, name: str):
+        if name in ("solution", "order") or name.startswith("__"):
+            raise AttributeError(name)
+        if name == "B_axis":
+            return self.solution.B_axis.T
+        if name == "grad_B_axis":
+            return jnp.moveaxis(self.solution.grad_B_axis, 0, -1)
+        if name == "inv_L_grad_B":
+            return 1 / self.solution.L_grad_B
+        if name == "R0p":
+            return self.solution.geometry.samples.d_R_d_phi
+        if name == "Z0p":
+            return self.solution.geometry.samples.d_Z_d_phi
+        if name in _FRAME_COMPONENTS:
+            frame_attr, index = _FRAME_COMPONENTS[name]
+            return getattr(self.solution.geometry, frame_attr)[:, index]
+        return getattr(self.solution, name)
+
+    @property
+    def dofs(self) -> jax.Array:
+        return jnp.concatenate((self.rc, self.zs, self.etabar[None]))
+
+    def precomputed(self) -> NearAxisView:
+        return self
