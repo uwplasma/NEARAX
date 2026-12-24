@@ -1,14 +1,20 @@
-"""Complete second-order quasisymmetric near-axis coefficient solve."""
+"""Second-order near-axis coefficients, Landreman and Sengupta 2019, appendix A.2.
+
+Equation numbers below are theirs. Primes and ``D`` are derivatives in the Boozer angle
+``varphi``, ``B0`` is the on-axis field, ``Bbar`` the signed constant in
+``psi = Bbar r**2 / 2`` and ``lp = |G0| / B0``.
+"""
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from types import SimpleNamespace
 
 import jax
 import jax.numpy as jnp
 
 from nearax.models import LinearSolveReport, NearAxisSolution, SecondOrderData
 from nearax.solvers import _gate_tangent, _infinity_norm, implicit_dense_linear_solve
-from nearax.spectral import _untwist
+from nearax.spectral import _untwist, periodic_antiderivative
 
 MU0 = 4e-7 * jnp.pi
 
@@ -20,29 +26,10 @@ def _safe_sqrt(value: jax.Array) -> jax.Array:
     return jnp.where(is_zero, 0.0, jnp.sqrt(jnp.where(is_zero, 1.0, value)))
 
 
-@dataclass(frozen=True)
-class _SecondOrderSystem:
-    """B2c-independent second-order operator and auxiliary coefficients."""
-
-    V1: jax.Array
-    V2: jax.Array
-    V3: jax.Array
-    Z20: jax.Array
-    Z2s: jax.Array
-    Z2c: jax.Array
-    X2s: jax.Array
-    X2c_zero: jax.Array
-    beta_1s: jax.Array
-    B20_base: jax.Array
-    Y2s_from_X20: jax.Array
-    Y2c_from_X20: jax.Array
-    matrix: jax.Array
-
-
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True)
 class SecondOrderResiduals:
-    """Independent residuals of the four coupled second-order equations."""
+    """Residuals of the four coupled second-order equations."""
 
     force_balance_1: jax.Array
     force_balance_2: jax.Array
@@ -67,231 +54,251 @@ class SecondOrderResiduals:
         )
 
 
-def _prepare_second_order_system(first_order: NearAxisSolution) -> _SecondOrderSystem:
-    """Assemble the B2c-independent second-order matrix and coefficients."""
+def _prepare_second_order(first_order: NearAxisSolution) -> SimpleNamespace:
+    """Everything in (A27)-(A52) fixed before ``X2`` and ``Y2``; ``B2k = B0 (kappa X2k + T2k)``."""
 
-    inputs = first_order.inputs
-    geometry = first_order.geometry
-    D = geometry.d_d_varphi
-    B0_over_abs_G0 = 1 / geometry.abs_G0_over_B0
-    lp = geometry.abs_G0_over_B0
-    X1c = first_order.X1c
-    Y1s = first_order.Y1s
-    Y1c = first_order.Y1c
-    curvature = first_order.curvature
-    torsion = first_order.torsion
-    iotaN = first_order.iotaN
-    sign_product = inputs.sG * inputs.spsi
-    current_factor = inputs.spsi * inputs.I2 / inputs.B0
+    inputs, geometry = first_order.inputs, first_order.geometry
+    D, lp, dvp = geometry.d_d_varphi, geometry.abs_G0_over_B0, geometry.d_varphi_d_phi
+    kappa, tau = geometry.curvature, geometry.torsion
+    X1s, X1c = first_order.X1s, first_order.X1c
+    Y1s, Y1c = first_order.Y1s, first_order.Y1c
+    iotaN, G0 = first_order.iotaN, first_order.G0
+    Bbar = inputs.spsi * inputs.B0
+    B0 = inputs.B0 if first_order.qi is None else first_order.qi.B0
+    mean_inverse_B2 = jnp.sum(dvp / B0**2) / jnp.sum(dvp)  # average over varphi, not phi
 
-    V1 = X1c**2 + Y1c**2 + Y1s**2
-    V2 = 2 * Y1s * Y1c
-    V3 = X1c**2 + Y1c**2 - Y1s**2
-    factor = -B0_over_abs_G0 / 8
-    Z20 = factor * (D @ V1)
-    Z2s = factor * (D @ V2 - 2 * iotaN * V3)
-    Z2c = factor * (D @ V3 + 2 * iotaN * V2)
-
-    qs = -iotaN * X1c - Y1s * torsion * lp
-    qc = D @ X1c - Y1c * torsion * lp
-    rs = D @ Y1s - iotaN * Y1c
-    rc = D @ Y1c + iotaN * Y1s + X1c * torsion * lp
-    X2s = (
-        B0_over_abs_G0
-        * (
-            D @ Z2s
-            - 2 * iotaN * Z2c
-            + B0_over_abs_G0 * (lp**2 * inputs.B2s / inputs.B0 + (qc * qs + rc * rs) / 2)
+    beta_1_report = None
+    if first_order.qi is None:  # constant B0: beta_0 = beta_1c = 0 and (A54)
+        beta_0 = beta_1c = 0.0
+        sign_product = inputs.sG * inputs.spsi
+        beta_1s = -4 * sign_product * MU0 * inputs.p2 * inputs.etabar * lp / (iotaN * B0**2)
+    else:
+        pressure = MU0 * inputs.p2 * G0 / Bbar
+        beta_0 = periodic_antiderivative(  # (A51), zero at the first grid point
+            2 * pressure * (1 / B0**2 - mean_inverse_B2) * dvp, period=2 * jnp.pi / inputs.axis.nfp
         )
-        / curvature
-    )
-    X2c_zero = (
-        B0_over_abs_G0
-        * (
-            D @ Z2c
-            + 2 * iotaN * Z2s
-            - B0_over_abs_G0 * (lp**2 * inputs.etabar**2 / 2 - (qc**2 - qs**2 + rc**2 - rs**2) / 4)
+        identity = jnp.eye(X1c.size)
+        beta_1, beta_1_report = implicit_dense_linear_solve(  # (A52)
+            jnp.block([[D, iotaN * identity], [-iotaN * identity, D]]),
+            (-4 * pressure * kappa / B0**2 * jnp.stack((X1c, X1s))).ravel(),
         )
-        / curvature
-    )
-    beta_1s = -4 * sign_product * MU0 * inputs.p2 * inputs.etabar * lp / (iotaN * inputs.B0**2)
-    B20_base = inputs.B0 * (
-        -B0_over_abs_G0 * (D @ Z20)
-        + inputs.etabar**2 / 2
-        - MU0 * inputs.p2 / inputs.B0**2
-        - B0_over_abs_G0**2 * (qc**2 + qs**2 + rc**2 + rs**2) / 4
-    )
+        beta_1c, beta_1s = jnp.split(beta_1, 2)
 
-    Y2s_from_X20 = -sign_product * curvature**2 / inputs.etabar**2
-    Y2c_from_X20 = -sign_product * curvature**2 * first_order.sigma / inputs.etabar**2
+    V1 = X1s**2 + X1c**2 + Y1s**2 + Y1c**2
+    V2 = 2 * (X1s * X1c + Y1s * Y1c)
+    V3 = X1c**2 - X1s**2 + Y1c**2 - Y1s**2
+    Z20 = beta_0 * Bbar * lp / (2 * G0) - D @ V1 / (8 * lp)
+    Z2s = -(D @ V2 - 2 * iotaN * V3) / (8 * lp)
+    Z2c = -(D @ V3 + 2 * iotaN * V2) / (8 * lp)
 
-    fX0_from_X20 = -4 * sign_product * lp * (Y2c_from_X20 * Z2s - Y2s_from_X20 * Z2c)
-    fXs_from_X20 = (
-        -torsion * lp * Y2s_from_X20
-        - 4 * sign_product * lp * Y2c_from_X20 * Z20
-        + 2 * current_factor * lp * Y2s_from_X20
+    qs = D @ X1s - iotaN * X1c - Y1s * tau * lp
+    qc = D @ X1c + iotaN * X1s - Y1c * tau * lp
+    rs = D @ Y1s - iotaN * Y1c + X1s * tau * lp
+    rc = D @ Y1c + iotaN * Y1s + X1c * tau * lp
+    # (A34)-(A36), solved for the field harmonics
+    T20 = (
+        kappa**2 * (X1c**2 + X1s**2) / 2
+        - D @ Z20 / lp
+        - MU0 * inputs.p2 * mean_inverse_B2
+        - (qs**2 + qc**2 + rs**2 + rc**2) / (4 * lp**2)
     )
-    fXs_from_Y20 = -4 * sign_product * lp * (-Z2c + Z20)
-    fXc_from_X20 = (
-        -torsion * lp * Y2c_from_X20
-        + 4 * sign_product * lp * Y2s_from_X20 * Z20
-        + 2 * current_factor * lp * Y2c_from_X20
+    T2s = (
+        kappa**2 * X1c * X1s - (D @ Z2s - 2 * iotaN * Z2c) / lp - (qc * qs + rc * rs) / (2 * lp**2)
     )
-    fY0_from_X20 = torsion * lp - 2 * current_factor * lp
-    fYs_from_X20 = -2 * iotaN * Y2c_from_X20 - 4 * sign_product * lp * Z2c
-    fYc_from_X20 = 2 * iotaN * Y2s_from_X20 + 4 * sign_product * lp * Z2s
-
-    block_00 = (
-        Y1c[:, None] * D * Y2s_from_X20[None, :]
-        - Y1s[:, None] * D * Y2c_from_X20[None, :]
-        + jnp.diag(
-            X1c * fXs_from_X20 - Y1s * fY0_from_X20 + Y1c * fYs_from_X20 - Y1s * fYc_from_X20
-        )
+    T2c = (
+        kappa**2 * (X1c**2 - X1s**2) / 2
+        - (D @ Z2c + 2 * iotaN * Z2s) / lp
+        - (qc**2 - qs**2 + rc**2 - rs**2) / (4 * lp**2)
     )
-    block_01 = -2 * Y1s[:, None] * D + jnp.diag(X1c * fXs_from_Y20 - 2 * iotaN * Y1c)
-    block_10 = (
-        -X1c[:, None] * D
-        + Y1s[:, None] * D * Y2s_from_X20[None, :]
-        + Y1c[:, None] * D * Y2c_from_X20[None, :]
-        + jnp.diag(
-            -X1c * fX0_from_X20
-            + X1c * fXc_from_X20
-            - Y1c * fY0_from_X20
-            + Y1s * fYs_from_X20
-            + Y1c * fYc_from_X20
-        )
-    )
-    # In block_11, fX0_from_Y20 == fXc_from_Y20 and fY0_from_Y20 == fYc_from_Y20 == 0,
-    # leaving diag(-2 * iotaN * Y1s).
-    block_11 = jnp.diag(-2 * iotaN * Y1s)
-    matrix = jnp.concatenate(
-        (
-            jnp.concatenate((block_00, block_01), axis=1),
-            jnp.concatenate((block_10, block_11), axis=1),
-        ),
-        axis=0,
-    )
-
-    return _SecondOrderSystem(
-        V1=V1,
-        V2=V2,
-        V3=V3,
-        Z20=Z20,
-        Z2s=Z2s,
-        Z2c=Z2c,
-        X2s=X2s,
-        X2c_zero=X2c_zero,
-        beta_1s=beta_1s,
-        B20_base=B20_base,
-        Y2s_from_X20=Y2s_from_X20,
-        Y2c_from_X20=Y2c_from_X20,
-        matrix=matrix,
+    G2 = -MU0 * inputs.p2 * G0 * mean_inverse_B2 - first_order.iota * inputs.I2  # (A50)
+    return SimpleNamespace(
+        **dict(D=D, lp=lp, B0=B0, Bbar=Bbar, G0=G0, sG=inputs.sG, I2=inputs.I2, iotaN=iotaN),
+        **dict(kappa=kappa, tau=tau, X1s=X1s, X1c=X1c, Y1s=Y1s, Y1c=Y1c, V1=V1, V2=V2, V3=V3),
+        **dict(Z20=Z20, Z2s=Z2s, Z2c=Z2c, beta_0=beta_0, beta_1c=beta_1c, beta_1s=beta_1s),
+        **dict(T20=T20, T2s=T2s, T2c=T2c, G2=G2, beta_1_report=beta_1_report),
     )
 
 
-def _assemble_periodic_rhs(
-    first_order: NearAxisSolution, system: _SecondOrderSystem, B2c: jax.Array
-) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
-    """Assemble the B2c-dependent inhomogeneous terms and full right-hand side."""
+def _area_constraints(e: SimpleNamespace, X20, Y20, Y2s, Y2c, X2s, X2c):
+    """(A32) and (A33), right side minus left side."""
 
-    inputs = first_order.inputs
-    geometry = first_order.geometry
-    D = geometry.d_d_varphi
-    lp = geometry.abs_G0_over_B0
-    X1c = first_order.X1c
-    Y1s = first_order.Y1s
-    Y1c = first_order.Y1c
-    curvature = first_order.curvature
-    torsion = first_order.torsion
-    iotaN = first_order.iotaN
-    sign_product = inputs.sG * inputs.spsi
-    current_factor = inputs.spsi * inputs.I2 / inputs.B0
-    X2s = system.X2s
-    Z20, Z2s, Z2c = system.Z20, system.Z2s, system.Z2c
-    beta_1s = system.beta_1s
+    half_jacobian = e.sG * e.Bbar / (2 * e.B0) * e.kappa
+    first = (
+        e.X1c * (Y20 - Y2c)
+        - e.X1s * Y2s
+        + X2s * e.Y1s
+        + (X2c - X20) * e.Y1c
+        + half_jacobian * e.X1s
+    )
+    second = (
+        e.X1c * Y2s
+        - e.X1s * (Y20 + Y2c)
+        + (X20 + X2c) * e.Y1s
+        - X2s * e.Y1c
+        + half_jacobian * e.X1c
+    )
+    return first, second
 
-    X2c = system.X2c_zero + B2c / (inputs.B0 * curvature)
-    Y2s_inhomogeneous = sign_product * (
-        -curvature / 2 + curvature**2 / inputs.etabar**2 * (-X2c + X2s * first_order.sigma)
-    )
-    Y2c_inhomogeneous = (
-        sign_product * curvature**2 / inputs.etabar**2 * (X2s + X2c * first_order.sigma)
-    )
 
-    fX0_inhomogeneous = (
-        curvature * lp * Z20
-        - 4 * sign_product * lp * (Y2c_inhomogeneous * Z2s - Y2s_inhomogeneous * Z2c)
-        - current_factor * (curvature * sign_product / 2) * lp
-        + beta_1s * lp * Y1c / 2
+def _force_balance(e: SimpleNamespace, fields, X2s, X2c, derivatives=None):
+    """(A41) and (A42), with (A43)-(A48); ``fields = (X20, Y20, Y2s, Y2c)``."""
+
+    X20, Y20, Y2s, Y2c = fields
+    dX20, dY20, dY2s, dY2c = derivatives or [e.D @ f for f in fields]
+    D, lp, iotaN = e.D, e.lp, e.iotaN
+    X1s, X1c, Y1s, Y1c = e.X1s, e.X1c, e.Y1s, e.Y1c
+    Z20, Z2s, Z2c = e.Z20, e.Z2s, e.Z2c
+    twist, bend, half = e.tau * lp, e.kappa * lp, e.kappa / 2
+    G, current = 4 * e.G0 / e.Bbar, e.I2 / e.Bbar * lp  # both use the constant Bbar
+    b0, b1c, b1s = e.beta_0 * lp, e.beta_1c * lp / 2, e.beta_1s * lp / 2
+
+    fX0 = (
+        dX20
+        - twist * Y20
+        + bend * Z20
+        - G * (Y2c * Z2s - Y2s * Z2c)
+        - current * (half * (X1s * Y1s + X1c * Y1c) - 2 * Y20)
+        - b0 * half * (X1s * Y1c - X1c * Y1s)
+        - (b1c * Y1s - b1s * Y1c)
     )
-    fXs_inhomogeneous = (
+    fXs = (
         D @ X2s
         - 2 * iotaN * X2c
-        - torsion * lp * Y2s_inhomogeneous
-        + curvature * lp * Z2s
-        - 4 * sign_product * lp * Y2c_inhomogeneous * Z20
-        - current_factor * (curvature * sign_product / 2 - 2 * Y2s_inhomogeneous) * lp
-        - lp * beta_1s * Y1s / 2
+        - twist * Y2s
+        + bend * Z2s
+        - G * (-Y20 * Z2c + Y2c * Z20)
+        - current * (half * (X1s * Y1c + X1c * Y1s) - 2 * Y2s)
+        - b0 * (-2 * Y2c + half * (X1c * Y1c - X1s * Y1s))
+        - (b1s * Y1s - b1c * Y1c)
     )
-    fXc_inhomogeneous = (
+    fXc = (
         D @ X2c
         + 2 * iotaN * X2s
-        - torsion * lp * Y2c_inhomogeneous
-        + curvature * lp * Z2c
-        + 4 * sign_product * lp * Y2s_inhomogeneous * Z20
-        - current_factor * (curvature * sign_product / 2 - 2 * Y2c_inhomogeneous) * lp
-        - lp * beta_1s * Y1c / 2
+        - twist * Y2c
+        + bend * Z2c
+        - G * (Y20 * Z2s - Y2s * Z20)
+        - current * (half * (X1c * Y1c - X1s * Y1s) - 2 * Y2c)
+        - b0 * (2 * Y2s - half * (X1c * Y1s + X1s * Y1c))
+        - (b1c * Y1s + b1s * Y1c)
     )
-    fY0_inhomogeneous = (
-        -4 * sign_product * lp * (X2s * Z2c - X2c * Z2s)
-        + current_factor * curvature * X1c**2 * lp / 2
-        - lp * beta_1s * X1c / 2
+    fY0 = (
+        dY20
+        + twist * X20
+        - G * (X2s * Z2c - X2c * Z2s)
+        - current * (-half * (X1s**2 + X1c**2) + 2 * X20)
+        - (b1s * X1c - b1c * X1s)
     )
-    fYs_inhomogeneous = (
-        D @ Y2s_inhomogeneous
-        - 2 * iotaN * Y2c_inhomogeneous
-        + torsion * lp * X2s
-        + 4 * sign_product * lp * X2c * Z20
-        - 2 * current_factor * X2s * lp
+    fYs = (
+        dY2s
+        - 2 * iotaN * Y2c
+        + twist * X2s
+        - G * (X20 * Z2c - X2c * Z20)
+        - current * (-e.kappa * X1s * X1c + 2 * X2s)
+        - b0 * (2 * X2c + half * (X1s**2 - X1c**2))
+        - (b1c * X1c - b1s * X1s)
     )
-    fYc_inhomogeneous = (
-        D @ Y2c_inhomogeneous
-        + 2 * iotaN * Y2s_inhomogeneous
-        + torsion * lp * X2c
-        - 4 * sign_product * lp * X2s * Z20
-        - current_factor * (-curvature * X1c**2 / 2 + 2 * X2c) * lp
-        + lp * beta_1s * X1c / 2
+    fYc = (
+        dY2c
+        + 2 * iotaN * Y2s
+        + twist * X2c
+        - G * (X2s * Z20 - X20 * Z2s)
+        - current * (half * (X1s**2 - X1c**2) + 2 * X2c)
+        - b0 * (-2 * X2s + e.kappa * X1s * X1c)
+        + (b1c * X1s + b1s * X1c)
     )
+    first = -X1s * fX0 + X1c * fXs - X1s * fXc - Y1s * fY0 + Y1c * fYs - Y1s * fYc
+    second = -X1c * fX0 + X1s * fXs + X1c * fXc - Y1c * fY0 + Y1s * fYs + Y1c * fYc
+    return first, second
 
-    rhs_1 = -(
-        X1c * fXs_inhomogeneous
-        - Y1s * fY0_inhomogeneous
-        + Y1c * fYs_inhomogeneous
-        - Y1s * fYc_inhomogeneous
+
+def _solve_area(e: SimpleNamespace, X20, Y20, X2s, X2c):
+    """``Y2s, Y2c`` from the area constraints, point by point."""
+
+    zero = jnp.zeros_like(X20)
+    area_1, area_2 = _area_constraints(e, X20, Y20, zero, zero, X2s, X2c)
+    determinant = e.X1c**2 + e.X1s**2
+    Y2s = (e.X1s * area_1 - e.X1c * area_2) / determinant
+    Y2c = (e.X1c * area_1 + e.X1s * area_2) / determinant
+    return Y2s, Y2c
+
+
+def _linear_system(e: SimpleNamespace, u, X2s, X2c):
+    """Force balance at ``u = (X20, Y20)``, ``Y2`` from the area constraints; affine in ``u``."""
+
+    X20, Y20 = jnp.split(u, 2)
+    fields = (X20, Y20, *_solve_area(e, X20, Y20, X2s, X2c))
+    force = _force_balance(e, fields, X2s, X2c)
+    return jnp.concatenate(force), *fields[2:]
+
+
+def _matrix(e: SimpleNamespace) -> jax.Array:
+    """``diag(c0) + diag(c1) D + diag(c2) D diag(a)``: only ``D`` couples grid points."""
+
+    zero, one = jnp.zeros_like(e.X1c), jnp.ones_like(e.X1c)
+    none = (zero,) * 4
+    _, area = jax.linearize(lambda X20, Y20: _solve_area(e, X20, Y20, zero, zero), zero, zero)
+    _, force = jax.linearize(
+        lambda f, df: jnp.stack(_force_balance(e, f, zero, zero, df)), none, none
     )
-    rhs_2 = -(
-        -X1c * fX0_inhomogeneous
-        + X1c * fXc_inhomogeneous
-        - Y1c * fY0_inhomogeneous
-        + Y1s * fYs_inhomogeneous
-        + Y1c * fYc_inhomogeneous
-    )
-    return X2c, Y2s_inhomogeneous, Y2c_inhomogeneous, jnp.concatenate((rhs_1, rhs_2))
+    of_dY2s = force(none, (zero, zero, one, zero))
+    of_dY2c = force(none, (zero, zero, zero, one))
+
+    def column(X20, Y20):  # the two blocks of one unknown, chosen by ones
+        a_s, a_c = area(X20, Y20)  # dY2 / du
+        local = force((X20, Y20, a_s, a_c), none)
+        of_du = force(none, (X20, Y20, zero, zero))
+        return jnp.concatenate(
+            [
+                jnp.diag(c0) + c1[:, None] * e.D + s[:, None] * e.D * a_s + c[:, None] * e.D * a_c
+                for c0, c1, s, c in zip(local, of_du, of_dY2s, of_dY2c, strict=True)
+            ]
+        )
+
+    return jnp.concatenate((column(one, zero), column(zero, one)), axis=1)
+
+
+def _right_hand_side(e: SimpleNamespace, X2s, X2c) -> jax.Array:
+    return -_linear_system(e, jnp.zeros(2 * e.X1c.size), X2s, X2c)[0]
+
+
+def _solve_given_X2(first_order: NearAxisSolution, X2s: jax.Array, X2c: jax.Array):
+    """Second order with ``X2s, X2c`` as inputs, the quasi-isodynamic choice; not public yet."""
+
+    e = _prepare_second_order(first_order)
+    u, report = implicit_dense_linear_solve(_matrix(e), _right_hand_side(e, X2s, X2c))
+    X20, Y20 = jnp.split(u, 2)
+    _, Y2s, Y2c = _linear_system(e, u, X2s, X2c)
+    pairs = dict(B20=(X20, e.T20), B2s=(X2s, e.T2s), B2c=(X2c, e.T2c))
+    fields = {name: e.B0 * (e.kappa * X + T) for name, (X, T) in pairs.items()}
+    fields |= dict(X20=X20, Y20=Y20, Y2s=Y2s, Y2c=Y2c, Z20=e.Z20, Z2s=e.Z2s, Z2c=e.Z2c)
+    fields |= dict(beta_0=e.beta_0, beta_1c=e.beta_1c, beta_1s=e.beta_1s, G2=e.G2)
+    return fields, report, e.beta_1_report
+
+
+def _prepare_quasisymmetric(first_order: NearAxisSolution):
+    """Equations, ``X2s`` and ``X2c`` at ``B2c = 0``, from (A35) and (A36)."""
+
+    if first_order.qi is not None:
+        raise ValueError(
+            "Second order is not available yet for quasi-isodynamic fields; "
+            "nearax.Qic solves them at first order."
+        )
+    e = _prepare_second_order(first_order)
+    X2s = (first_order.inputs.B2s / e.B0 - e.T2s) / e.kappa
+    return e, X2s, -e.T2c / e.kappa
 
 
 def _finalize_second_order(
     first_order: NearAxisSolution,
-    system: _SecondOrderSystem,
+    e: SimpleNamespace,
     *,
+    X2s: jax.Array,
     X2c: jax.Array,
-    Y2s_inhomogeneous: jax.Array,
-    Y2c_inhomogeneous: jax.Array,
-    X20: jax.Array,
-    Y20: jax.Array,
+    u: jax.Array,
     linear_report: LinearSolveReport,
     attach_diagnostics: bool = False,
 ) -> NearAxisSolution:
-    """Assemble ``SecondOrderData`` and optional diagnostics from solved ``X20``, ``Y20``."""
+    """Assemble ``SecondOrderData`` and optional diagnostics from ``u = (X20, Y20)``."""
 
     inputs = first_order.inputs
     geometry = first_order.geometry
@@ -302,16 +309,15 @@ def _finalize_second_order(
     curvature = first_order.curvature
     torsion = first_order.torsion
 
-    Y2s = Y2s_inhomogeneous + system.Y2s_from_X20 * X20
-    Y2c = Y2c_inhomogeneous + system.Y2c_from_X20 * X20 + Y20
-    B20 = system.B20_base + inputs.B0 * curvature * X20
+    X20, Y20 = jnp.split(u, 2)
+    _, Y2s, Y2c = _linear_system(e, u, X2s, X2c)
+    B20 = e.B0 * (e.kappa * X20 + e.T20)
 
-    weights = geometry.d_l_d_phi
+    weights = geometry.d_varphi_d_phi  # averages over the Boozer angle
     B20_mean = jnp.sum(B20 * weights) / jnp.sum(weights)
     B20_anomaly = B20 - B20_mean
     B20_residual = _safe_sqrt(jnp.sum(B20_anomaly**2 * weights) / jnp.sum(weights)) / inputs.B0
     B20_variation = jnp.max(B20) - jnp.min(B20)
-    G2 = -MU0 * inputs.p2 * first_order.G0 / inputs.B0**2 - first_order.iota * inputs.I2
     N_helicity = -first_order.helicity * inputs.axis.nfp
 
     d_X1c_d_varphi = D @ X1c
@@ -319,42 +325,42 @@ def _finalize_second_order(
     d_Y1s_d_varphi = D @ Y1s
     untwisting_angle = -first_order.helicity * inputs.axis.nfp * first_order.varphi
     phase = 2 * untwisting_angle
-    X2s_untwisted, X2c_untwisted = _untwist(system.X2s, X2c, phase)
+    X2s_untwisted, X2c_untwisted = _untwist(X2s, X2c, phase)
     Y2s_untwisted, Y2c_untwisted = _untwist(Y2s, Y2c, phase)
-    Z2s_untwisted, Z2c_untwisted = _untwist(system.Z2s, system.Z2c, phase)
+    Z2s_untwisted, Z2c_untwisted = _untwist(e.Z2s, e.Z2c, phase)
     second_order = SecondOrderData(
         linear_report=linear_report,
-        V1=system.V1,
-        V2=system.V2,
-        V3=system.V3,
+        V1=e.V1,
+        V2=e.V2,
+        V3=e.V3,
         X20=X20,
-        X2s=system.X2s,
+        X2s=X2s,
         X2c=X2c,
         Y20=Y20,
         Y2s=Y2s,
         Y2c=Y2c,
-        Z20=system.Z20,
-        Z2s=system.Z2s,
-        Z2c=system.Z2c,
-        beta_1s=system.beta_1s,
+        Z20=e.Z20,
+        Z2s=e.Z2s,
+        Z2c=e.Z2c,
+        beta_1s=e.beta_1s,
         B20=B20,
         B20_mean=B20_mean,
         B20_anomaly=B20_anomaly,
         B20_residual=B20_residual,
         B20_variation=B20_variation,
-        G2=G2,
+        G2=e.G2,
         N_helicity=N_helicity,
         d_curvature_d_varphi=D @ curvature,
         d_torsion_d_varphi=D @ torsion,
         d_X20_d_varphi=D @ X20,
-        d_X2s_d_varphi=D @ system.X2s,
+        d_X2s_d_varphi=D @ X2s,
         d_X2c_d_varphi=D @ X2c,
         d_Y20_d_varphi=D @ Y20,
         d_Y2s_d_varphi=D @ Y2s,
         d_Y2c_d_varphi=D @ Y2c,
-        d_Z20_d_varphi=D @ system.Z20,
-        d_Z2s_d_varphi=D @ system.Z2s,
-        d_Z2c_d_varphi=D @ system.Z2c,
+        d_Z20_d_varphi=D @ e.Z20,
+        d_Z2s_d_varphi=D @ e.Z2s,
+        d_Z2c_d_varphi=D @ e.Z2c,
         d2_X1c_d_varphi2=D @ d_X1c_d_varphi,
         d2_Y1c_d_varphi2=D @ d_Y1c_d_varphi,
         d2_Y1s_d_varphi2=D @ d_Y1s_d_varphi,
@@ -364,7 +370,7 @@ def _finalize_second_order(
         Y20_untwisted=Y20,
         Y2s_untwisted=Y2s_untwisted,
         Y2c_untwisted=Y2c_untwisted,
-        Z20_untwisted=system.Z20,
+        Z20_untwisted=e.Z20,
         Z2s_untwisted=Z2s_untwisted,
         Z2c_untwisted=Z2c_untwisted,
     )
@@ -386,30 +392,31 @@ def _solve_affine_B20_pair(
 ) -> tuple[jax.Array, jax.Array, Callable[[jax.Array], NearAxisSolution]]:
     """Solve ``B2c = 0, 1`` with one dense LU and reconstruct any ``B2c`` linearly."""
 
-    system = _prepare_second_order_system(solution)
-    zero = jnp.zeros_like(solution.inputs.B2c)
-    one = jnp.ones_like(solution.inputs.B2c)
-    _, _, _, rhs_zero = _assemble_periodic_rhs(solution, system, zero)
-    _, _, _, rhs_one = _assemble_periodic_rhs(solution, system, one)
-    rhs_pair = jnp.stack((rhs_zero, rhs_one), axis=-1)
+    e, X2s, X2c_zero = _prepare_quasisymmetric(solution)
+    matrix = _matrix(e)
+    B0_curvature = e.B0 * e.kappa
+
+    def X2c_of(B2c):
+        return X2c_zero + B2c / B0_curvature
+
+    B2c_pair = (jnp.zeros_like(solution.inputs.B2c), jnp.ones_like(solution.inputs.B2c))
+    rhs_pair = [_right_hand_side(e, X2s, X2c_of(B2c)) for B2c in B2c_pair]
     sol_pair, pair_report = implicit_dense_linear_solve(
-        system.matrix,
-        rhs_pair,
+        matrix,
+        jnp.stack(rhs_pair, axis=-1),
         residual_tolerance=residual_tolerance,
         condition_limit=condition_limit,
     )
     condition_estimate = pair_report.condition_estimate
     nphi = solution.inputs.nphi
-    B0_curvature = solution.inputs.B0 * solution.curvature
-    intercept = system.B20_base + B0_curvature * sol_pair[:nphi, 0]
-    response = (system.B20_base + B0_curvature * sol_pair[:nphi, 1]) - intercept
+    intercept = e.B0 * (e.kappa * sol_pair[:nphi, 0] + e.T20)
+    response = e.B0 * (e.kappa * sol_pair[:nphi, 1] + e.T20) - intercept
 
     def reconstruct(B2c: jax.Array) -> NearAxisSolution:
         sol_opt = sol_pair[:, 0] + B2c * (sol_pair[:, 1] - sol_pair[:, 0])
-        X2c_opt, Y2s_inhom_opt, Y2c_inhom_opt, rhs_opt = _assemble_periodic_rhs(
-            solution, system, B2c
-        )
-        residual_norm = _infinity_norm(system.matrix @ sol_opt - rhs_opt)
+        X2c = X2c_of(B2c)
+        rhs_opt = _right_hand_side(e, X2s, X2c)
+        residual_norm = _infinity_norm(matrix @ sol_opt - rhs_opt)
         rhs_norm = _infinity_norm(rhs_opt)
         relative_residual_norm = residual_norm / jnp.maximum(
             rhs_norm, jnp.finfo(rhs_opt.dtype).tiny
@@ -431,7 +438,6 @@ def _solve_affine_B20_pair(
             converged=converged,
             well_conditioned=well_conditioned,
         )
-        X20_opt, Y20_opt = jnp.split(sol_opt, 2)
         first_order_opt = replace(
             solution,
             inputs=replace(solution.inputs, B2c=B2c),
@@ -442,15 +448,7 @@ def _solve_affine_B20_pair(
             third_order=None,
         )
         return _finalize_second_order(
-            first_order_opt,
-            system,
-            X2c=X2c_opt,
-            Y2s_inhomogeneous=Y2s_inhom_opt,
-            Y2c_inhomogeneous=Y2c_inhom_opt,
-            X20=X20_opt,
-            Y20=Y20_opt,
-            linear_report=report,
-            attach_diagnostics=False,
+            first_order_opt, e, X2s=X2s, X2c=X2c, u=sol_opt, linear_report=report
         )
 
     return intercept, response, reconstruct
@@ -466,114 +464,31 @@ def solve_second_order(
     computed and stored; otherwise diagnostics are computed on attribute access.
     """
 
-    system = _prepare_second_order_system(first_order)
-    X2c, Y2s_inhomogeneous, Y2c_inhomogeneous, right_hand_side = _assemble_periodic_rhs(
-        first_order, system, first_order.inputs.B2c
+    e, X2s, X2c_zero = _prepare_quasisymmetric(first_order)
+    X2c = X2c_zero + first_order.inputs.B2c / (e.B0 * e.kappa)
+    u, linear_report = implicit_dense_linear_solve(
+        _matrix(e), _right_hand_side(e, X2s, X2c), exact_condition_number=attach_diagnostics
     )
-    solution, linear_report = implicit_dense_linear_solve(
-        system.matrix, right_hand_side, exact_condition_number=attach_diagnostics
-    )
-    X20, Y20 = jnp.split(solution, 2)
     return _finalize_second_order(
         first_order,
-        system,
+        e,
+        X2s=X2s,
         X2c=X2c,
-        Y2s_inhomogeneous=Y2s_inhomogeneous,
-        Y2c_inhomogeneous=Y2c_inhomogeneous,
-        X20=X20,
-        Y20=Y20,
+        u=u,
         linear_report=linear_report,
         attach_diagnostics=attach_diagnostics,
     )
 
 
 def second_order_residuals(solution: NearAxisSolution) -> SecondOrderResiduals:
-    """Evaluate all four r2 equations independently of matrix assembly."""
+    """Evaluate all four r2 equations on the stored coefficients."""
 
     r2 = solution.second_order
     if r2 is None:
         raise ValueError("A second-order solution is required.")
-    inputs = solution.inputs
-    D = solution.geometry.d_d_varphi
-    lp = solution.geometry.abs_G0_over_B0
-    sign_product = inputs.sG * inputs.spsi
-    current_factor = inputs.spsi * inputs.I2 / inputs.B0
-
-    fX0 = (
-        D @ r2.X20
-        - solution.torsion * lp * r2.Y20
-        + solution.curvature * lp * r2.Z20
-        - 4 * sign_product * lp * (r2.Y2c * r2.Z2s - r2.Y2s * r2.Z2c)
-        - current_factor * (solution.curvature * solution.X1c * solution.Y1c / 2 - 2 * r2.Y20) * lp
-        + lp * r2.beta_1s * solution.Y1c / 2
-    )
-    fXs = (
-        D @ r2.X2s
-        - 2 * solution.iotaN * r2.X2c
-        - solution.torsion * lp * r2.Y2s
-        + solution.curvature * lp * r2.Z2s
-        - 4 * sign_product * lp * (-r2.Y20 * r2.Z2c + r2.Y2c * r2.Z20)
-        - current_factor * (solution.curvature * solution.X1c * solution.Y1s / 2 - 2 * r2.Y2s) * lp
-        - lp * r2.beta_1s * solution.Y1s / 2
-    )
-    fXc = (
-        D @ r2.X2c
-        + 2 * solution.iotaN * r2.X2s
-        - solution.torsion * lp * r2.Y2c
-        + solution.curvature * lp * r2.Z2c
-        - 4 * sign_product * lp * (r2.Y20 * r2.Z2s - r2.Y2s * r2.Z20)
-        - current_factor * (solution.curvature * solution.X1c * solution.Y1c / 2 - 2 * r2.Y2c) * lp
-        - lp * r2.beta_1s * solution.Y1c / 2
-    )
-    fY0 = (
-        D @ r2.Y20
-        + solution.torsion * lp * r2.X20
-        - 4 * sign_product * lp * (r2.X2s * r2.Z2c - r2.X2c * r2.Z2s)
-        - current_factor * (-solution.curvature * solution.X1c**2 / 2 + 2 * r2.X20) * lp
-        - lp * r2.beta_1s * solution.X1c / 2
-    )
-    fYs = (
-        D @ r2.Y2s
-        - 2 * solution.iotaN * r2.Y2c
-        + solution.torsion * lp * r2.X2s
-        - 4 * sign_product * lp * (r2.X20 * r2.Z2c - r2.X2c * r2.Z20)
-        - 2 * current_factor * r2.X2s * lp
-    )
-    fYc = (
-        D @ r2.Y2c
-        + 2 * solution.iotaN * r2.Y2s
-        + solution.torsion * lp * r2.X2c
-        - 4 * sign_product * lp * (r2.X2s * r2.Z20 - r2.X20 * r2.Z2s)
-        - current_factor * (-solution.curvature * solution.X1c**2 / 2 + 2 * r2.X2c) * lp
-        + lp * r2.beta_1s * solution.X1c / 2
-    )
-    force_balance_1 = (
-        solution.X1c * fXs - solution.Y1s * fY0 + solution.Y1c * fYs - solution.Y1s * fYc
-    )
-    force_balance_2 = (
-        -solution.X1c * fX0
-        + solution.X1c * fXc
-        - solution.Y1c * fY0
-        + solution.Y1s * fYs
-        + solution.Y1c * fYc
-    )
-    area_constraint_1 = (
-        -solution.X1c * r2.Y2c
-        + solution.X1c * r2.Y20
-        + r2.X2s * solution.Y1s
-        + r2.X2c * solution.Y1c
-        - r2.X20 * solution.Y1c
-    )
-    area_constraint_2 = (
-        solution.X1c * r2.Y2s
-        + r2.X2c * solution.Y1s
-        - r2.X2s * solution.Y1c
-        + r2.X20 * solution.Y1s
-        + sign_product * solution.X1c * solution.curvature / 2
-    )
+    e = _prepare_second_order(solution)
+    vars(e).update(Z20=r2.Z20, Z2s=r2.Z2s, Z2c=r2.Z2c, beta_1s=r2.beta_1s)
+    fields, X2 = (r2.X20, r2.Y20, r2.Y2s, r2.Y2c), (r2.X2s, r2.X2c)
     return SecondOrderResiduals(
-        force_balance_1=force_balance_1,
-        force_balance_2=force_balance_2,
-        area_constraint_1=area_constraint_1,
-        area_constraint_2=area_constraint_2,
+        *_force_balance(e, fields, *X2), *_area_constraints(e, *fields, *X2)
     )

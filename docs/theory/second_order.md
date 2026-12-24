@@ -3,7 +3,9 @@
 `order="r2"` solves the complete $O(r^2)$ system of {cite:t}`landreman2019highorder`
 (their equations 36-54) with pressure $p_2$ and current $I_2$ both allowed to be nonzero.
 The constants $B_{2c}$ and $B_{2s}$ are inputs. Below, $\ell' = |G_0|/B_0$, $s = s_Gs_\psi$,
-$c_I = s_\psi I_2/B_0$ and a prime is $d/d\varphi$.
+$c_I = s_\psi I_2/B_0$ and a prime is $d/d\varphi$. The equations are shown for quasisymmetry
+(constant $B_0$, $X_{1s} = 0$). The code holds them as in appendix A.2, with $B_0(\varphi)$ and
+$X_{1s}$, which quasi-isodynamic fields will need; second order is not yet available for those.
 
 ## Explicit stages
 
@@ -77,12 +79,13 @@ $$
 $$
 
 After substituting $Y_{2s}$ and $Y_{2c}$, these are linear in $u = (X_{20}, Y_{20})$ at the
-$n_\phi$ collocation points: a dense $2n_\phi\times 2n_\phi$ system $Au = b$ whose four
-blocks combine $D_\varphi$ with diagonal couplings. It is assembled from vectorized blocks
-(no loop over rows). $Y_{2s}$ and $Y_{2c}$ follow from the area constraints.
+$n_\phi$ collocation points: a dense $2n_\phi\times 2n_\phi$ system $Au = b$. The code writes
+the equations once, as a residual in $u$, and $b$ is minus its value at $u = 0$. $A$ is its
+Jacobian: only $D_\varphi$ couples grid points, so forward-mode derivatives along vectors of
+ones give every coefficient. $Y_{2s}$ and $Y_{2c}$ follow from the area constraints.
 
-{func}`~nearax.second_order_residuals` evaluates all four equations above directly from
-the solved coefficients, independently of the matrix assembly. For section 5.1 of
+{func}`~nearax.second_order_residuals` evaluates all four equations on the stored
+coefficients. For section 5.1 of
 {cite:t}`landreman2019highorder` at $n_\phi = 61$ the largest residual is
 {{ ls51_r2_residual }}.
 
@@ -109,7 +112,7 @@ G_2 = -\frac{\mu_0 p_2 G_0}{B_0^2} - \iota I_2.
 $$
 
 Quasisymmetry at second order needs $B_{20}$ constant; its variation measures the
-violation. The solution stores the arclength-weighted mean `B20_mean`, the anomaly
+violation. The solution stores the mean over $\varphi$ `B20_mean`, the anomaly
 $B_{20} - \langle B_{20}\rangle$, `B20_residual`
 $=\langle(B_{20} - \langle B_{20}\rangle)^2\rangle^{1/2}/B_0$, and
 `B20_variation` $=\max B_{20} - \min B_{20}$. It also stores the $\varphi$ derivatives of

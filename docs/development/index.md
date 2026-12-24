@@ -29,7 +29,7 @@ $8\times10^{-12}$ and the $X_{20}$, $Y_{20}$, $B_{20}$ arrays to $1.1\times10^{-
 | check | case | value |
 |---|---|---|
 | sigma residual | QA, $n_\phi = 31$ | {{ qa_sigma_residual }} |
-| independent second-order residual | LS 5.1, $n_\phi = 61$ | {{ ls51_r2_residual }} |
+| second-order equation residual | LS 5.1, $n_\phi = 61$ | {{ ls51_r2_residual }} |
 | $r^3$ flux / consistency residual | LS 5.1, $n_\phi = 61$ / 121 | {{ ls51_r3_flux_residual_61 }} / {{ ls51_r3_flux_residual_121 }} |
 | field-jet $\max\lvert\nabla\cdot\mathbf B\rvert$ | LS 5.1, $n_\phi = 61$ | {{ ls51_jet_divergence }} T/m |
 | field-jet derivative-index asymmetry | LS 5.1 | {{ ls51_jet_asymmetry }} T/m² |
