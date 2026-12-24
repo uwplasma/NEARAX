@@ -1,0 +1,336 @@
+"""Second-order equations (Landreman and Sengupta 2019, appendix A.2) for varying B0 and X1s.
+
+``second_order_qs.npz`` holds quasisymmetric arrays computed before the equations were
+written as one residual. ``second_order_qi.npz`` holds three quasi-isodynamic cases at
+201 points from a separate NumPy solver of the same appendix: two field-period counts,
+with pressure, current and both (first order included; solved coefficients at every tenth
+point). ``second_order_residuals`` evaluates the same equations as the solver, so the
+independent checks are these stored arrays and the manufactured case typed out below.
+"""
+
+from __future__ import annotations
+
+from hashlib import sha256
+from pathlib import Path
+from types import SimpleNamespace
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+import nearax as nax
+from nearax.second_order import (
+    MU0,
+    _linear_system,
+    _matrix,
+    _prepare_second_order,
+    _solve_given_X2,
+    solve_second_order,
+)
+from nearax.spectral import differentiation_matrix
+
+DATA = Path(__file__).parents[1] / "data"
+FINITE = dict(rc=(1.0, 0.09), zs=(0.0, -0.09), nfp=2, etabar=0.95, B2c=-0.7, I2=0.9, p2=-6e5)
+QS_CASES = {
+    "qa": dict(rc=(1.0, 0.155, 0.0102), zs=(0.0, 0.154, 0.0111), nfp=2, etabar=0.64, B2c=-0.00322),
+    "qh": dict(
+        rc=(1.0, 0.17, 0.01804, 0.001409, 5.877e-5),
+        zs=(0.0, 0.1581, 0.01820, 0.001548, 7.772e-5),
+        nfp=4,
+        etabar=1.569,
+        B2c=0.1348,
+    ),
+    "finite": FINITE,
+    "signs": FINITE | dict(B0=1.7, B2s=0.3, sigma0=0.1, sG=-1, spsi=-1),
+}
+
+
+def load(name, digest):
+    path = DATA / name
+    assert sha256(path.read_bytes()).hexdigest() == digest
+    return np.load(path)
+
+
+def assert_matrix_is_the_jacobian(solution):
+    """The matrix built from pointwise coefficients against ``jax.jacfwd`` of the residual."""
+    e = _prepare_second_order(solution)
+    zero = jnp.zeros_like(e.X1c)
+    jacobian = jax.jacfwd(lambda u: _linear_system(e, u, zero, zero)[0])(jnp.tile(zero, 2))
+    np.testing.assert_allclose(_matrix(e), jacobian, rtol=0, atol=1e-13 * np.abs(jacobian).max())
+
+
+def first_order(*, nfp, dvp, B0, G0, Bbar, sG, I2, p2, **fields):
+    """The first-order quantities the second order reads, on a given grid."""
+    D = differentiation_matrix(dvp.size, period=2 * np.pi / nfp) / dvp[:, None]
+    geometry = SimpleNamespace(
+        d_d_varphi=D,
+        d_varphi_d_phi=dvp,
+        abs_G0_over_B0=jnp.abs(G0) / B0,
+        curvature=fields.pop("curvature"),
+        torsion=fields.pop("torsion"),
+    )
+    inputs = SimpleNamespace(
+        B0=jnp.abs(Bbar), spsi=jnp.sign(Bbar), sG=sG, I2=I2, p2=p2, axis=SimpleNamespace(nfp=nfp)
+    )
+    qi = SimpleNamespace(B0=B0)
+    return SimpleNamespace(inputs=inputs, geometry=geometry, qi=qi, G0=G0, **fields)
+
+
+def manufactured(p2=-4e5, ripple=0.15, tilt=0.3, shaping=0.2, n=15):
+    """Smooth fields with varying B0 and nonzero X1s, obeying (A21); not an equilibrium."""
+    nfp, sG, Bbar = 2, -1, -1.3
+    phi = jnp.arange(n) * (2 * np.pi / nfp / n)
+    c, s = jnp.cos(nfp * phi), jnp.sin(nfp * phi)
+    B0 = 1.3 * (1 + ripple * c)
+    X1c = 0.8 + 0.1 * c + 0.05 * s
+    X1s = tilt * s + 0.1 * c
+    Y1c = 0.4 * s - 0.2
+    fields = dict(
+        curvature=1.1 + 0.2 * c,
+        torsion=0.3 - 0.1 * c,
+        X1c=X1c,
+        X1s=X1s,
+        Y1c=Y1c,
+        Y1s=(sG * Bbar / B0 + X1s * Y1c) / X1c,
+        iota=0.41,
+        iotaN=0.63,
+    )
+    grid = dict(nfp=nfp, sG=sG, Bbar=Bbar, dvp=1 + 0.2 * c, G0=-1.4, I2=0.7, p2=p2)
+    X2s = shaping * s + 0.05 * c
+    X2c = 0.1 + shaping * c - 0.05 * s
+    return first_order(B0=B0, **grid, **fields), X2s, X2c
+
+
+def test_quasisymmetric_arrays_are_unchanged():
+    base = load(
+        "second_order_qs.npz", "fe119cd85b06c3ec105638fb96b3acf1f01880201f0080a21022e86042cb38b4"
+    )
+    names = "X20 X2s X2c Y20 Y2s Y2c Z20 Z2s Z2c B20".split()
+    for case, parameters in QS_CASES.items():
+        solution = nax.Qsc(**parameters, nphi=15, order="r2")
+        optimal = nax.optimize_B2c(solution).B2c_optimal
+        values = [getattr(solution, name) for name in names]
+        values += [solution.beta_1s, solution.G2, optimal]
+        expected_values = [*base[f"{case}/arrays"], *base[f"{case}/scalars"]]
+        labels = [*names, "beta_1s", "G2", "B2c_optimal"]
+        for name, value, expected in zip(labels, values, expected_values, strict=True):
+            scale = max(1.0, np.abs(expected).max())
+            np.testing.assert_allclose(
+                value, expected, rtol=0, atol=1e-12 * scale, err_msg=f"{case} {name}"
+            )
+        assert solution.beta_1s.ndim == 0  # one number in quasisymmetry
+        assert nax.second_order_residuals(solution).maximum_absolute < 1e-11
+        assert_matrix_is_the_jacobian(solution)
+
+
+def test_manufactured_varying_B0_and_X1s_satisfies_every_equation():
+    """(A27)-(A52) as printed, with FFT derivatives, on the solved coefficients."""
+    fields, X2s, X2c = manufactured()
+    assert_matrix_is_the_jacobian(fields)
+    r2, report, beta_1_report = _solve_given_X2(fields, X2s, X2c)
+    assert report.converged and beta_1_report.converged
+    inputs, geometry = fields.inputs, fields.geometry
+    n, nfp, dvp = X2s.size, inputs.axis.nfp, geometry.d_varphi_d_phi
+
+    def d(f):
+        return np.fft.ifft(1j * nfp * np.fft.fftfreq(n, 1 / n) * np.fft.fft(f)).real / dvp
+
+    B0, G0, I2, p2, sG = fields.qi.B0, fields.G0, inputs.I2, inputs.p2, inputs.sG
+    Bbar, lp = inputs.spsi * inputs.B0, geometry.abs_G0_over_B0
+    k, tau, iN = geometry.curvature, geometry.torsion, fields.iotaN
+    X1s, X1c, Y1s, Y1c = fields.X1s, fields.X1c, fields.Y1s, fields.Y1c
+    X20, Y20, Y2s, Y2c, Z20, Z2s, Z2c, B20, B2s, B2c, b0, b1c, b1s, G2 = (
+        np.asarray(r2[name])
+        for name in "X20 Y20 Y2s Y2c Z20 Z2s Z2c B20 B2s B2c beta_0 beta_1c beta_1s G2".split()
+    )
+    mean = np.mean(dvp / B0**2) / np.mean(dvp)
+    V1 = X1s**2 + X1c**2 + Y1s**2 + Y1c**2
+    V2 = 2 * (X1s * X1c + Y1s * Y1c)
+    V3 = X1c**2 - X1s**2 + Y1c**2 - Y1s**2
+    qs = d(X1s) - iN * X1c - Y1s * tau * lp
+    qc = d(X1c) + iN * X1s - Y1c * tau * lp
+    rs = d(Y1s) - iN * Y1c + X1s * tau * lp
+    rc = d(Y1c) + iN * Y1s + X1c * tau * lp
+    B1s, B1c = k * X1s * B0, k * X1c * B0
+
+    def harmonic(dZ, G_term, B1_term, X_term, q_term):
+        bracket = -(G0**2) * G_term / B0**3 + B1_term - X_term * (k * lp) ** 2 - q_term
+        return (dZ - bracket / lp) / (k * lp)
+
+    fX0 = (
+        d(X20) - tau * lp * Y20 + k * lp * Z20 - 4 * G0 / Bbar * (Y2c * Z2s - Y2s * Z2c)
+        - I2 / Bbar * (k / 2 * (X1s * Y1s + X1c * Y1c) - 2 * Y20) * lp
+        - b0 * k / 2 * lp * (X1s * Y1c - X1c * Y1s) - lp / 2 * (b1c * Y1s - b1s * Y1c)
+    )  # fmt: skip
+    fXs = (
+        d(X2s) - 2 * iN * X2c - tau * lp * Y2s + k * lp * Z2s
+        - 4 * G0 / Bbar * (-Y20 * Z2c + Y2c * Z20)
+        - I2 / Bbar * (k / 2 * (X1s * Y1c + X1c * Y1s) - 2 * Y2s) * lp
+        - b0 * lp * (-2 * Y2c + k / 2 * (X1c * Y1c - X1s * Y1s))
+        - lp / 2 * (b1s * Y1s - b1c * Y1c)
+    )  # fmt: skip
+    fXc = (
+        d(X2c) + 2 * iN * X2s - tau * lp * Y2c + k * lp * Z2c
+        - 4 * G0 / Bbar * (Y20 * Z2s - Y2s * Z20)
+        - I2 / Bbar * (k / 2 * (X1c * Y1c - X1s * Y1s) - 2 * Y2c) * lp
+        - b0 * lp * (2 * Y2s - k / 2 * (X1c * Y1s + X1s * Y1c))
+        - lp / 2 * (b1c * Y1s + b1s * Y1c)
+    )  # fmt: skip
+    fY0 = (
+        d(Y20) + tau * lp * X20 - 4 * G0 / Bbar * (X2s * Z2c - X2c * Z2s)
+        - I2 / Bbar * (-k / 2 * (X1s**2 + X1c**2) + 2 * X20) * lp
+        - lp / 2 * (b1s * X1c - b1c * X1s)
+    )  # fmt: skip
+    fYs = (
+        d(Y2s) - 2 * iN * Y2c + tau * lp * X2s - 4 * G0 / Bbar * (X20 * Z2c - X2c * Z20)
+        - I2 / Bbar * (-k * X1s * X1c + 2 * X2s) * lp
+        - b0 * lp * (2 * X2c + k / 2 * (X1s**2 - X1c**2)) - lp / 2 * (b1c * X1c - b1s * X1s)
+    )  # fmt: skip
+    fYc = (
+        d(Y2c) + 2 * iN * Y2s + tau * lp * X2c - 4 * G0 / Bbar * (X2s * Z20 - X20 * Z2s)
+        - I2 / Bbar * (k / 2 * (X1s**2 - X1c**2) + 2 * X2c) * lp
+        - b0 * lp * (-2 * X2s + k * X1s * X1c) + lp / 2 * (b1c * X1s + b1s * X1c)
+    )  # fmt: skip
+    pressure = 4 * MU0 * p2 * G0 / (Bbar * B0**3)
+    equations = {
+        "A27": b0 * Bbar * lp / (2 * G0) - d(V1) / (8 * lp) - Z20,
+        "A28": -(d(V2) - 2 * iN * V3) / (8 * lp) - Z2s,
+        "A29": -(d(V3) + 2 * iN * V2) / (8 * lp) - Z2c,
+        "A32": sG * Bbar / (2 * B0) * X1s * k
+        - X1s * Y2s
+        - X1c * Y2c
+        + X1c * Y20
+        + X2s * Y1s
+        + X2c * Y1c
+        - X20 * Y1c,
+        "A33": sG * Bbar / (2 * B0) * X1c * k
+        - X1s * Y2c
+        + X1c * Y2s
+        - X1s * Y20
+        + X2c * Y1s
+        - X2s * Y1c
+        + X20 * Y1s,
+        "A34": harmonic(
+            d(Z20),
+            B20,
+            3 * G0**2 * (B1c**2 + B1s**2) / (4 * B0**4) + G0 * (G2 + fields.iota * I2) / B0**2,
+            (X1c**2 + X1s**2) / 4,
+            (qc**2 + qs**2 + rc**2 + rs**2) / 4,
+        )
+        - X20,
+        "A35": harmonic(
+            d(Z2s) - 2 * iN * Z2c,
+            B2s,
+            3 * G0**2 * B1c * B1s / (2 * B0**4),
+            X1c * X1s / 2,
+            (qc * qs + rc * rs) / 2,
+        )
+        - X2s,
+        "A36": harmonic(
+            d(Z2c) + 2 * iN * Z2s,
+            B2c,
+            3 * G0**2 * (B1c**2 - B1s**2) / (4 * B0**4),
+            (X1c**2 - X1s**2) / 4,
+            (qc**2 - qs**2 + rc**2 - rs**2) / 4,
+        )
+        - X2c,
+        "A41": -X1s * fX0 + X1c * fXs - X1s * fXc - Y1s * fY0 + Y1c * fYs - Y1s * fYc,
+        "A42": -X1c * fX0 + X1s * fXs + X1c * fXc - Y1c * fY0 + Y1s * fYs + Y1c * fYc,
+        "A50": G2 + fields.iota * I2 + MU0 * p2 * G0 * mean,
+        "A51": d(b0) - 2 * MU0 * p2 * G0 / Bbar * (1 / B0**2 - mean),
+        "A52c": d(b1c) + iN * b1s + pressure * B1c,
+        "A52s": d(b1s) - iN * b1c + pressure * B1s,
+    }
+    for name, residual in equations.items():
+        assert np.abs(residual).max() < 1e-11, f"({name}) {np.abs(residual).max():.1e}"
+
+
+def test_reference_quasi_isodynamic_cases():
+    data = load(
+        "second_order_qi.npz", "303f69e4cb22281b1b82e7492564671d84e43b5bc30ce42df50a1f31b3437a86"
+    )
+    cases = sorted({key.split("/")[0] for key in data.files})
+    assert len(cases) == 3
+    for case in cases:
+        B0, d_l_d_phi, curvature, torsion, X1c, X1s, Y1c, Y1s, X2c, X2s = data[f"{case}/inputs"]
+        nfp, G0, Bbar, sG, iota, iotaN, I2, p2, G2 = data[f"{case}/scalars"]
+        fields = first_order(
+            nfp=int(nfp),
+            dvp=B0 * d_l_d_phi / abs(G0),
+            B0=B0,
+            G0=G0,
+            Bbar=Bbar,
+            sG=sG,
+            I2=I2,
+            p2=p2,
+            curvature=curvature,
+            torsion=torsion,
+            X1c=X1c,
+            X1s=X1s,
+            Y1c=Y1c,
+            Y1s=Y1s,
+            iota=iota,
+            iotaN=iotaN,
+        )
+        assert_matrix_is_the_jacobian(fields)
+        r2, report, beta_1_report = _solve_given_X2(fields, X2s, X2c)
+        assert report.converged and beta_1_report.converged, case
+        np.testing.assert_allclose(r2["G2"], G2, rtol=1e-12)
+        names = "X20 Y20 Y2c Y2s Z20 Z2c Z2s B20 B2c B2s beta_0 beta_1c beta_1s".split()
+        for name, expected in zip(names, data[f"{case}/outputs"], strict=True):
+            scale = max(1.0, np.abs(expected).max())
+            np.testing.assert_allclose(
+                r2[name][::10], expected, rtol=0, atol=2e-10 * scale, err_msg=f"{case} {name}"
+            )
+
+
+def quasisymmetric_objective(x):
+    etabar, p2, B2c, B0 = x
+    solution = nax.Qsc(**(FINITE | dict(etabar=etabar, p2=p2, B2c=B2c, B0=B0)), nphi=15, order=2)
+    return jnp.mean(solution.B20**2) + jnp.mean(solution.Y2s * solution.X20) + solution.beta_1s
+
+
+def given_X2_objective(x):
+    p2, ripple, tilt, shaping = x
+    r2 = _solve_given_X2(*manufactured(p2=p2, ripple=ripple, tilt=tilt, shaping=shaping))[0]
+    return sum(jnp.mean(r2[name] ** 2) for name in ("X20", "Y2c", "B20", "B2s", "beta_1c"))
+
+
+@pytest.mark.parametrize(
+    ("objective", "point", "step"),
+    [
+        (quasisymmetric_objective, (0.95, -6e5, -0.7, 1.0), (1e-5, 10.0, 1e-5, 1e-5)),
+        (given_X2_objective, (-4e5, 0.15, 0.3, 0.2), (10.0, 1e-5, 1e-5, 1e-5)),
+    ],
+    ids=["B2-given", "X2-given"],
+)
+def test_gradients_match_finite_differences(objective, point, step):
+    point, step = jnp.asarray(point), jnp.asarray(step)
+    value = jax.jit(objective)
+    finite_difference = [
+        (value(point + h) - value(point - h)) / (2 * h.sum()) for h in jnp.diag(step)
+    ]
+    for derivative in (jax.jacfwd, jax.jacrev):
+        np.testing.assert_allclose(
+            jax.jit(derivative(objective))(point) * step,
+            jnp.asarray(finite_difference) * step,
+            rtol=1e-5,
+        )
+    points = jnp.stack((point, point + step))
+    np.testing.assert_allclose(
+        jax.jit(jax.vmap(objective))(points), [value(p) for p in points], rtol=1e-12
+    )
+
+
+def test_second_order_refuses_quasi_isodynamic_fields():
+    solution = nax.Qic(
+        rc=(1.0, 0.0, -0.2),
+        zs=(0.0, 0.0, 0.35),
+        B0_vals=(1.0, 0.16),
+        d_svals=(0.0, 1.08, 0.26, 0.46),
+        omn_method="buffer",
+        nphi=31,
+    )
+    with pytest.raises(ValueError, match="not available yet for quasi-isodynamic"):
+        solve_second_order(solution)

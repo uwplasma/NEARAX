@@ -34,7 +34,7 @@ solution.
 | {func}`~nearax.mercier_diagnostics` | {class}`~nearax.MercierDiagnostics` | {doc}`../theory/field_jet` |
 | {func}`~nearax.b20_diagnostics` | {class}`~nearax.B20Diagnostics`: norms, spectrum, tail ratio | {doc}`../theory/field_jet` |
 | {func}`~nearax.optimize_B2c`, {func}`~nearax.optimal_B2c_value` | exact $B_{2c}$ minimizing the $B_{20}$ variance | {doc}`../theory/field_jet` |
-| {func}`~nearax.second_order_residuals` | the four second-order equations evaluated independently | {doc}`../theory/second_order` |
+| {func}`~nearax.second_order_residuals` | the four second-order equations on the stored coefficients | {doc}`../theory/second_order` |
 | {func}`~nearax.plasma_field_on_axis`, {func}`~nearax.plasma_gradient_on_axis`, {func}`~nearax.plasma_hessian_on_axis` | plasma field jet and external target | {doc}`../theory/plasma_field` |
 
 `singularity_diagnostics` takes `angular_resolution` (256) and `newton_iterations` (8);
