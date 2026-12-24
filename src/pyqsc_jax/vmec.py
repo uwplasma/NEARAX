@@ -583,6 +583,7 @@ class VmexProblem:
     helicity_m: int
     helicity_n: int
     handedness: int  # sG * spsi of the solution, the sign of its Boozer Jacobian
+    reference_helicity: int  # solution.helicity of the reference solution
     ntheta: int
     mpol: int
     ntor: int
@@ -679,63 +680,63 @@ def _validated_radial_controls(
     return ns, tolerances, (int(max_iterations),) * len(ns)
 
 
-def _is_asymmetric(boundary: VmecBoundary, solution: NearAxisSolution, tolerance: float) -> bool:
-    """LASYM: false when the axis and second-order inputs are stellarator symmetric.
+def _boundary_is_asymmetric(
+    boundary: VmecBoundary, solution: NearAxisSolution, tolerance: float
+) -> jax.Array:
+    """Traceable LASYM rule shared by VMEC/VMEX export and parameter remapping.
 
-    The boundary is then symmetric by construction, and its RBS/ZBC coefficients are FFT
-    round-off that must not switch on LASYM. Otherwise the coefficients decide. Both callers
-    write concrete files or inputs, so the values here are concrete.
+    Returns ``False`` whenever the axis and second-order inputs are stellarator
+    symmetric, so FFT round-off in ``RBS``/``ZBC`` never switches on ``LASYM``.
+    Otherwise compares ``max(|RBS|, |ZBC|)`` against ``tolerance``.
     """
 
     inputs = solution.inputs
-    symmetric_inputs = (inputs.axis.rs, inputs.axis.zc, inputs.sigma0, inputs.B2s)
-    if not any(np.any(np.asarray(value)) for value in symmetric_inputs):
-        return False
-    largest = max(float(jnp.max(jnp.abs(boundary.RBS))), float(jnp.max(jnp.abs(boundary.ZBC))))
-    return largest > tolerance
+    asymmetric_inputs = (
+        jnp.any(inputs.axis.rs != 0)
+        | jnp.any(inputs.axis.zc != 0)
+        | (inputs.sigma0 != 0)
+        | (inputs.B2s != 0)
+    )
+    largest = jnp.maximum(jnp.max(jnp.abs(boundary.RBS)), jnp.max(jnp.abs(boundary.ZBC)))
+    return asymmetric_inputs & (largest > tolerance)
+
+
+def _is_asymmetric(boundary: VmecBoundary, solution: NearAxisSolution, tolerance: float) -> bool:
+    """Concrete LASYM predicate for writing VMEC/VMEX inputs."""
+
+    return bool(_boundary_is_asymmetric(boundary, solution, tolerance))
+
+
+_VMEX_ASYMMETRY_TOLERANCE = 1.0e-13
+
+
+def _concrete_bool(flag: jax.Array) -> bool | None:
+    try:
+        return bool(flag)
+    except jax.errors.TracerBoolConversionError:
+        return None
 
 
 def _require_converged_boundary(boundary: VmecBoundary) -> None:
     """Reject concrete failures while remaining usable inside JAX tracing."""
 
-    try:
-        converged = bool(boundary.toroidal_angle_converged)
-    except jax.errors.TracerBoolConversionError:
-        return
-    if not converged:
+    if _concrete_bool(boundary.toroidal_angle_converged) is False:
         raise RuntimeError(
             "The VMEX boundary angle inversion did not converge. Reduce r or "
             "increase newton_iterations before solving the radial equilibrium."
         )
 
 
-def vmex_parameters_from_solution(
-    problem: VmexProblem, solution: NearAxisSolution, *, radius: Any | None = None
+def _parameters_from_boundary(
+    problem: VmexProblem,
+    solution: NearAxisSolution,
+    boundary: VmecBoundary,
+    selected_radius: Any,
+    *,
+    valid: jax.Array,
 ) -> Any:
-    """Traceably map a near-axis boundary and profiles to VMEX parameters.
-
-    The problem fixes discrete resolution, topology, and solver controls.
-    Boundary coefficients, toroidal flux, pressure, and enclosed current
-    remain JAX values, so gradients can propagate from a newly constructed
-    :class:`NearAxisSolution` through VMEX's converged fixed point.
-    """
-
-    if solution.inputs.axis.nfp != problem.input.nfp:
-        raise ValueError("The new solution must have the problem's number of field periods.")
-    selected_radius = problem.radius if radius is None else radius
-    boundary = vmec_boundary(
-        solution,
-        selected_radius,
-        ntheta=problem.ntheta,
-        mpol=problem.mpol,
-        ntor=problem.ntor,
-        newton_iterations=problem.newton_iterations,
-        toroidal_angle_tolerance=problem.toroidal_angle_tolerance,
-    )
-    _require_converged_boundary(boundary)
-    # A traced, unconverged inversion poisons the boundary instead of raising.
     coefficients = {
-        name.lower(): jnp.where(boundary.toroidal_angle_converged, getattr(boundary, name), jnp.nan)
+        name.lower(): jnp.where(valid, getattr(boundary, name), jnp.nan)
         for name in ("RBC", "RBS", "ZBC", "ZBS")
     }
     pressure_axis, phiedge, curtor = _near_axis_profiles(
@@ -753,6 +754,60 @@ def vmex_parameters_from_solution(
         am=am,
         ac=jnp.zeros_like(problem.parameters.ac).at[0].set(1.0),
     )
+
+
+def vmex_parameters_from_solution(
+    problem: VmexProblem, solution: NearAxisSolution, *, radius: Any | None = None
+) -> Any:
+    """Traceably map a near-axis boundary and profiles to VMEX parameters.
+
+    The problem fixes discrete resolution, topology, and solver controls.
+    Boundary coefficients, toroidal flux, pressure, and enclosed current
+    remain JAX values, so gradients can propagate from a newly constructed
+    :class:`NearAxisSolution` through VMEX's converged fixed point.
+    """
+
+    if solution.inputs.axis.nfp != problem.input.nfp:
+        raise ValueError("The new solution must have the problem's number of field periods.")
+    _require(
+        2 * problem.ntor + 1 <= solution.inputs.nphi,
+        "The solution nphi must be at least 2 * ntor + 1.",
+    )
+    handedness = solution.inputs.sG * solution.inputs.spsi
+    _require(
+        handedness == problem.handedness,
+        "The new solution must have the problem's handedness (sG * spsi).",
+    )
+    helicity_matches = solution.helicity == problem.reference_helicity
+    if _concrete_bool(helicity_matches) is False:
+        raise ValueError(
+            "The new solution must have the problem's reference helicity "
+            f"(expected helicity={problem.reference_helicity}, "
+            f"got {int(np.asarray(solution.helicity))})."
+        )
+    selected_radius = problem.radius if radius is None else radius
+    boundary = vmec_boundary(
+        solution,
+        selected_radius,
+        ntheta=problem.ntheta,
+        mpol=problem.mpol,
+        ntor=problem.ntor,
+        newton_iterations=problem.newton_iterations,
+        toroidal_angle_tolerance=problem.toroidal_angle_tolerance,
+    )
+    _require_converged_boundary(boundary)
+    valid = boundary.toroidal_angle_converged & helicity_matches
+    if not bool(problem.input.lasym):
+        symmetric_boundary = ~_boundary_is_asymmetric(boundary, solution, _VMEX_ASYMMETRY_TOLERANCE)
+        if _concrete_bool(symmetric_boundary) is False:
+            raise ValueError(
+                "Cannot map a non-stellarator-symmetric boundary (nonzero RBS/ZBC) "
+                "into a VMEX problem with lasym=False."
+            )
+        valid = valid & symmetric_boundary
+    # A traced failure (unconverged inversion, helicity jump, or asymmetry on lasym=False)
+    # poisons the boundary with NaN instead of raising inside tracing.
+    return _parameters_from_boundary(problem, solution, boundary, selected_radius, valid=valid)
 
 
 def to_vmex_problem(
@@ -795,9 +850,10 @@ def to_vmex_problem(
         ns_array, ftol_array, ftol=ftol, max_iterations=max_iterations
     )
     handedness = solution.inputs.sG * solution.inputs.spsi
+    reference_helicity = int(np.asarray(solution.helicity))
     if helicity_n is None:
         # |B| depends on theta + helicity nfp phi here, and theta changes sign as iota does.
-        helicity_n = handedness * int(np.asarray(solution.helicity))
+        helicity_n = handedness * reference_helicity
     _require(_is_integer(helicity_m), "helicity_m must be an integer.")
     _require(_is_integer(helicity_n), "helicity_n must be an integer.")
     _require(
@@ -821,7 +877,7 @@ def to_vmex_problem(
         toroidal_angle_tolerance=toroidal_angle_tolerance,
     )
     _require_converged_boundary(boundary)
-    lasym = _is_asymmetric(boundary, solution, 1.0e-13)
+    lasym = _is_asymmetric(boundary, solution, _VMEX_ASYMMETRY_TOLERANCE)
     if lasym and surfaces:
         raise NotImplementedError(
             "VMEX's traceable quasisymmetry profile currently supports "
@@ -876,6 +932,7 @@ def to_vmex_problem(
         helicity_m=helicity_m,
         helicity_n=helicity_n,
         handedness=handedness,
+        reference_helicity=reference_helicity,
         ntheta=ntheta,
         mpol=mpol,
         ntor=ntor,
@@ -888,7 +945,12 @@ def to_vmex_problem(
         device=device,
         vmex_version=str(vmex.__version__),
     )
-    return dataclasses.replace(problem, parameters=vmex_parameters_from_solution(problem, solution))
+    return dataclasses.replace(
+        problem,
+        parameters=_parameters_from_boundary(
+            problem, solution, boundary, radius, valid=boundary.toroidal_angle_converged
+        ),
+    )
 
 
 def _radial_quantities(problem: VmexProblem, vmex_solution: Any) -> VmexRadialQuantities:
