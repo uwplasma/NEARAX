@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import nearax as nax
-from nearax.plotting import surface_field_strength
+from nearax.plotting import plot_b_contours
 
 RC = [1.0, 0.0, -0.2]
 ZS = [0.0, 0.0, 0.35]
@@ -38,19 +38,11 @@ export = nax.to_vmec(
 print("VMEC input:", export.path)
 print("maximum R error [m]:", float(export.boundary.maximum_R_reconstruction_error))
 
-strength = np.asarray(surface_field_strength(solution, radius=RADIUS, ntheta=NTHETA))[:, :-1]
-varphi = np.asarray(solution.varphi)
-theta = np.linspace(0, 2 * np.pi, NTHETA + 1)
-figure, ax = plt.subplots(figsize=(6.0, 4.2))
-contours = ax.contour(
-    varphi, theta, np.vstack((strength, strength[:1])), levels=np.linspace(0.91, 1.09, 13)
+figure, ax = plot_b_contours(
+    solution, radius=RADIUS, ntheta=NTHETA, levels=np.linspace(0.91, 1.09, 13)
 )
-figure.colorbar(contours, ax=ax, label="|B| [T]")
-ax.plot(varphi, 0.5 + float(solution.iota) * varphi, "k--")
 for edge in (DELTA, 2 * np.pi - DELTA):
     ax.axvline(edge, color="k", linestyle=":")
-ax.set(xlabel=r"$\varphi$", ylabel=r"$\theta$", ylim=(0, 2 * np.pi))
-figure.tight_layout()
 if SAVE_OUTPUT:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(OUTPUT, dpi=180, bbox_inches="tight")

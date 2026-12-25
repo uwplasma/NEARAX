@@ -254,6 +254,48 @@ def plot_surface_3d(
     return figure, ax
 
 
+def plot_b_contours(
+    solution: NearAxisSolution,
+    *,
+    radius: float = 0.05,
+    ntheta: int = 64,
+    levels: Any = 20,
+    fill: bool = False,
+    field_line: bool = True,
+    colorbar: bool = True,
+    ax: Any = None,
+    **contour_kwargs: Any,
+):
+    """Plot contours of :func:`surface_field_strength` over one field period in Boozer angles.
+
+    ``fill`` draws filled contours, and ``field_line`` adds a dashed field line, of slope
+    ``iota``, through the centre of the plot. ``levels`` and ``contour_kwargs`` go to Matplotlib.
+    """
+
+    plt = _matplotlib()
+    if ax is None:
+        figure, ax = plt.subplots(figsize=(6.0, 4.2))
+    else:
+        figure = ax.figure
+    strength = np.asarray(surface_field_strength(solution, radius=radius, ntheta=ntheta))
+    nphi = solution.inputs.nphi
+    strength = np.concatenate((strength, strength[:1]))[:, : nphi + 1]
+    period = 2 * np.pi / solution.inputs.axis.nfp
+    varphi = np.asarray(solution.varphi)
+    varphi = np.append(varphi, varphi[0] + period)
+    theta = np.linspace(0, 2 * np.pi, ntheta + 1)
+    draw = ax.contourf if fill else ax.contour
+    contours = draw(varphi, theta, strength, levels=levels, **contour_kwargs)
+    if colorbar:
+        figure.colorbar(contours, ax=ax, label="|B| [T]")
+    if field_line:
+        middle = varphi[0] + period / 2
+        ax.plot(varphi, np.pi + float(solution.iota) * (varphi - middle), "k--")
+    ax.set(xlabel=r"$\varphi$", ylabel=r"$\theta$", ylim=(0, 2 * np.pi))
+    figure.tight_layout()
+    return figure, ax
+
+
 def plot_b20(
     solution: NearAxisSolution, *, ax: Any = None, label: str | None = None, **plot_kwargs: Any
 ):
