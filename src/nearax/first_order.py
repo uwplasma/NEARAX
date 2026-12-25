@@ -10,7 +10,14 @@ import jax.numpy as jnp
 import numpy as np
 
 from nearax.geometry import Axis, AxisGeometry, _axis_geometry, _qi_axis, compute_axis_geometry
-from nearax.models import NearAxisInputs, NearAxisSolution, QiFirstOrder, QiInputs, RootSolveReport
+from nearax.models import (
+    QI_LABELS,
+    NearAxisInputs,
+    NearAxisSolution,
+    QiFirstOrder,
+    QiInputs,
+    RootSolveReport,
+)
 from nearax.solvers import DEFAULT_ROOT_OPTIONS, RootSolveOptions, implicit_dense_root
 from nearax.spectral import _untwist
 
@@ -84,14 +91,35 @@ def _qi_phase(inputs: QiInputs, geometry: AxisGeometry) -> tuple[jax.Array, jax.
     return angle, 1 - geometry.d_d_varphi @ angle
 
 
+def _even_spline(values: jax.Array, x: jax.Array) -> jax.Array:
+    """Even, periodic spline of degree seven through ``values`` at ``x = 0, 1, ..., n - 1``."""
+
+    knots = np.arange(values.size)
+    images = 2 * (values.size - 1) * np.arange(-4, 5)
+    centers = np.concatenate([knots[:, None] + images, images - knots[:, None]], axis=1)
+
+    def basis(points):
+        reach = 4 - jnp.abs(points[:, None, None] - centers)
+        return sum((-1) ** j * comb(8, j) * jnp.clip(reach - j, 0) ** 7 for j in range(4)).sum(-1)
+
+    return basis(x) @ jnp.linalg.solve(basis(knots), values)
+
+
 def _qi_field(inputs: QiInputs, geometry: AxisGeometry, iotaN: ArrayLike = 0.0) -> QiFirstOrder:
     nfp, helicity = inputs.axis.nfp, geometry.frame_helicity * inputs.spsi * inputs.sG
-    modes = nfp * jnp.arange(inputs.d_svals.size)
-    d = inputs.d_over_curvature * geometry.curvature
-    d = d + jnp.sin(geometry.varphi[:, None] * modes) @ inputs.d_svals
+    B0, B0_slope = jax.jvp(
+        inputs.field_strength, (geometry.varphi,), (jnp.ones_like(geometry.varphi),)
+    )
+    cosines, sines = jnp.atleast_1d(inputs.d_over_curvature), inputs.d_svals
+    d_bar = jnp.cos(geometry.varphi[:, None] * nfp * jnp.arange(cosines.size)) @ cosines
+    if spline_size := inputs.d_over_curvature_spline.size:
+        knot = jnp.pi / nfp / (spline_size - 1)
+        d_bar = d_bar + _even_spline(inputs.d_over_curvature_spline, geometry.varphi / knot)
+    d = d_bar * geometry.curvature + inputs.k_second_order_SS * B0_slope / B0
+    d = d + jnp.sin(geometry.varphi[:, None] * nfp * jnp.arange(sines.size)) @ sines
     phase, window = _qi_phase(inputs, geometry)
     return QiFirstOrder(
-        B0=inputs.field_strength(geometry.varphi),
+        B0=B0,
         d=d,
         d_bar=d / geometry.curvature,
         alpha=iotaN * phase + jnp.pi * (0.5 - helicity),
@@ -526,10 +554,12 @@ def Qic(
     B0_vals: ArrayLike,
     d_svals: ArrayLike = (0.0,),
     d_over_curvature: ArrayLike = 0.0,
+    d_over_curvature_spline: ArrayLike = (),
+    k_second_order_SS: ArrayLike = 0.0,
     omn_method: str = "non-zone",
     k_buffer: int = 1,
     p_buffer: int = 2,
-    label_svals: ArrayLike = (0.0,),
+    label_svals: ArrayLike | None = None,
     delta: ArrayLike | None = None,
     sigma0: ArrayLike = 0.0,
     I2: ArrayLike = 0.0,
@@ -542,8 +572,14 @@ def Qic(
     """Solve a first-order stellarator-symmetric quasi-isodynamic configuration.
 
     ``B0 = sum B0_vals[m] cos(m nfp varphi)`` [T] is the on-axis field, with its maximum at
-    ``varphi = 0``, and ``d = d_over_curvature * curvature + sum d_svals[m] sin(m nfp varphi)``
-    [1/m] the first-order amplitude; entry 0 of ``d_svals`` has no effect.
+    ``varphi = 0``. The first-order amplitude ``d`` [1/m] is the sum of
+
+    - ``curvature * sum d_over_curvature[m] cos(m nfp varphi)``; a scalar is a constant ratio;
+    - ``curvature`` times the even spline of degree seven through ``d_over_curvature_spline``, at
+      equally spaced ``varphi`` from the field maximum to the minimum, both included. More
+      values than the grid resolves are not detected; stay well below ``nphi / 2``;
+    - ``sum d_svals[m] sin(m nfp varphi)``, where entry 0 has no effect;
+    - ``k_second_order_SS * B0' / B0``, with the derivative in ``varphi``.
 
     ``omn_method`` sets how the field-line label departs from omnigenity, with ``x`` the
     distance from the field minimum in half periods and ``y = pi x / nfp``:
@@ -557,33 +593,49 @@ def Qic(
       ``y**(2 k_buffer)`` at the minimum; arXiv:2409.20328 suggests ``k_buffer = 5``;
     - ``"non-zone-fourier"``: the first five sine modes of ``"non-zone"``, only approximately
       omnigenous at the minimum, less so for larger ``k_buffer``;
-    - ``"fourier"``: ``sum label_svals[m] sin(m nfp y)``; omnigenity is the label ``y``.
+    - ``"fourier"``: ``sum label_svals[m] sin(m nfp y)``, with required ``label_svals`` (only used
+      for this method); omnigenity is the label ``y``.
 
     The radial cosine modes ``inflection_modes = (even, odd)`` are overwritten so that the
-    curvature vanishes at ``phi = 0`` and ``pi/nfp``. ``nphi`` must be odd. Arrays, ``delta``,
-    ``sigma0`` and ``I2`` are differentiable. An invalid configuration or a failed solve raises
-    ``ValueError``; under a JAX transformation ``iota``, ``sigma`` and their derivatives are NaN.
+    curvature vanishes at ``phi = 0`` and ``pi/nfp``. ``nphi`` must be odd. Arrays,
+    ``k_second_order_SS``, ``delta``, ``sigma0`` and ``I2`` are differentiable. An invalid
+    configuration or a failed solve raises ``ValueError``; under a JAX transformation ``iota``,
+    ``sigma`` and their derivatives are NaN.
     """
 
-    label_svals_arr = jnp.asarray(label_svals, dtype=float)
-    if label_svals_arr.ndim != 1:
-        raise ValueError("label_svals must be a one-dimensional array of sine modes.")
+    if omn_method == "fourier" and label_svals is None:
+        raise ValueError("label_svals is required when omn_method='fourier'.")
+    if omn_method in QI_LABELS and omn_method != "fourier" and label_svals is not None:
+        raise ValueError("label_svals is only used when omn_method='fourier'.")
+    arrays = {
+        name: jnp.asarray(value, dtype=float)
+        for name, value in dict(
+            B0_vals=B0_vals,
+            d_svals=d_svals,
+            d_over_curvature=d_over_curvature,
+            d_over_curvature_spline=d_over_curvature_spline,
+            k_second_order_SS=k_second_order_SS,
+            label_svals=(0.0,) if label_svals is None else label_svals,
+            delta=0.2 * jnp.pi / nfp if delta is None else delta,
+            sigma0=sigma0,
+            I2=I2,
+        ).items()
+    }
+    for name in ("d_svals", "label_svals"):
+        if arrays[name].ndim != 1:
+            raise ValueError(f"{name} must be a one-dimensional array of sine modes.")
+    for name in ("k_second_order_SS", "delta", "sigma0", "I2"):
+        if arrays[name].ndim != 0:
+            raise ValueError(f"{name} must be a scalar.")
+    if arrays["d_over_curvature"].ndim > 1 or arrays["d_over_curvature"].shape == (0,):
+        raise ValueError("d_over_curvature must be a scalar or an array of cosine modes.")
+    if arrays["d_over_curvature_spline"].ndim != 1 or arrays["d_over_curvature_spline"].size == 1:
+        raise ValueError("d_over_curvature_spline must hold at least two values.")
     inputs = QiInputs(
         axis=_qi_axis(
             rc=rc, zs=zs, nfp=nfp, even_mode=inflection_modes[0], odd_mode=inflection_modes[1]
         ),
-        **{
-            name: jnp.asarray(value, dtype=float)
-            for name, value in dict(
-                B0_vals=B0_vals,
-                d_svals=d_svals,
-                d_over_curvature=d_over_curvature,
-                delta=0.2 * jnp.pi / nfp if delta is None else delta,
-                sigma0=sigma0,
-                I2=I2,
-            ).items()
-        },
-        label_svals=label_svals_arr,
+        **arrays,
         omn_method=omn_method,
         k_buffer=k_buffer,
         p_buffer=p_buffer,
