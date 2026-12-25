@@ -731,3 +731,31 @@ def test_vmec_boundary_gradients_and_vmap_for_qs_and_qi():
         single = build(radii[1], p0)
         np.testing.assert_allclose(batched.RBC[1], single.RBC, atol=1e-14)
         np.testing.assert_allclose(batched.ZBS[1], single.ZBS, atol=1e-14)
+
+
+@pytest.mark.parametrize("kind, tolerance", [("qi", 1e-14), ("qs", 1e-3)])
+def test_export_error_includes_symmetry_and_tolerance(tmp_path, kind, tolerance):
+    """Reconstruct the text independently, including discarded QI parity components."""
+    import re
+
+    s = _make_solution(kind, nphi=31, asymmetric=kind == "qs")
+    export = nax.to_vmec(s, tmp_path / "input", r=0.05, coefficient_tolerance=tolerance)
+    assert export.lasym == (kind == "qs")
+    text = export.path.read_text()
+    b = export.boundary
+    t, p = 2 * np.pi * np.arange(40)[:, None] / 40, 2 * np.pi * np.arange(31) / 31
+    for name, grid in [("R", b.R), ("Z", b.Z)]:
+        fit = np.zeros_like(grid)
+        for family, func in [("C", np.cos), ("S", np.sin)]:
+            key = name + "B" + family
+            coeff = np.zeros_like(b.RBC)
+            for i, j, value in re.findall(key + r"\((-?\d+),(\d+)\) = (\S+?)(?:,|\s)", text):
+                n, m = int(i), int(j)
+                fit += float(value) * func(m * t - n * p)
+                coeff[n + b.ntor, m] = float(value)
+            np.testing.assert_array_equal(coeff, getattr(b, key))
+        error = np.max(abs(np.asarray(grid) - fit))
+        np.testing.assert_allclose(
+            getattr(b, "maximum_" + name + "_reconstruction_error"), error, atol=1e-13
+        )
+        assert f"max_{name}_error = {error:.6e}" in text
