@@ -12,6 +12,7 @@ from nearax.plotting import (
     field_split_frenet_components,
     plot_axis,
     plot_b20,
+    plot_b_contours,
     plot_field_jet_norms,
     plot_field_split_components,
     plot_surface_3d,
@@ -32,6 +33,25 @@ def test_axis_and_b20_plotters_create_and_reuse_axes():
     assert plot_axis(solution, ax=axis, samples=31) == (figure_axis, axis)
     assert plot_b20(solution, ax=b20_axis) == (figure_b20, b20_axis)
     assert len(axis.lines) == 2 and len(b20_axis.lines) == 2
+
+
+@pytest.mark.parametrize("name", ("qa", "qh"))
+def test_b_contours_are_straight_in_boozer_angles(name):
+    """First-order quasisymmetry: |B| = B0 where theta - (iota - iotaN) varphi = +-pi/2."""
+
+    solution = solve_configuration(name, nphi=61, order="r1")
+    levels = [float(solution.inputs.B0)]
+    figure, ax = plot_b_contours(solution, radius=0.02, levels=levels, colorbar=False)
+    varphi, theta = ax.collections[0].get_paths()[0].vertices.T
+    helical = theta - float(solution.iota - solution.iotaN) * varphi
+    assert varphi.size > 100
+    np.testing.assert_allclose(np.cos(helical), 0, atol=1e-3)
+    line = ax.lines[0]
+    slope = np.diff(line.get_ydata()) / np.diff(line.get_xdata())
+    np.testing.assert_allclose(slope, solution.iota, rtol=1e-10)
+    np.testing.assert_allclose(np.ptp(line.get_xdata()), 2 * np.pi / solution.inputs.axis.nfp)
+    assert plot_b_contours(solution, ax=ax, fill=True, field_line=False) == (figure, ax)
+    assert len(figure.axes) == 2 and len(ax.lines) == 1  # colorbar added, field line not
 
 
 def test_surface_and_field_split_plotters():
