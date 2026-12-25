@@ -132,20 +132,36 @@ $X = \bar d$, $Y_s = s_Gs_\psi\bar B/(B_0\bar d)$, $Y_c = Y_s\sigma$ rotated by 
 $X_{1c}Y_{1s} - X_{1s}Y_{1c} = s_Gs_\psi\bar B/B_0$.
 
 Omnigenity asks for $a = y \equiv \varphi - \pi/n_\mathrm{fp}$, which is not periodic. With
-$x = n_\mathrm{fp}\,y/\pi$, the two published ways of closing it are
+$x = n_\mathrm{fp}\,y/\pi$, the ways of closing it are
 
 * `omn_method="non-zone"` {cite}`camachomata2022direct`:
   $a = y - (\pi/n_\mathrm{fp})\,x^{2k+1}$, a small departure at every $\varphi$;
 * `omn_method="buffer"` {cite}`plunk2019direct`: $a = y$ except within `delta` of the field
   maximum, where $a = y - \mathrm{sign}(y)(\pi/n_\mathrm{fp})(1 - 2u + 2u^3 - u^4)$ and $u$ is the
-  distance from the maximum divided by `delta`.
+  distance from the maximum divided by `delta`;
+* `omn_method="non-zone-smoother"` {cite}`camachomata2022direct`: the non-zone label with a second power,
+  $a = y - (\pi/n_\mathrm{fp})\,(x^{2k+1} - \nu x^{2p+1})/(1 - \nu)$ with
+  $\nu = k(2k+1)/[p(2p+1)]$, so that $a''$ is continuous at the maximum;
+* `omn_method="simple-fourier"` {cite}`rodriguez2024near`: the $k$ sine modes
+  $a = \sum_{m=1}^{k} \frac{2(-1)^{m+1}}{m\,n_\mathrm{fp}}\binom{2k}{k+m}\binom{2k}{k}^{-1}\sin(m n_\mathrm{fp}y)$,
+  which give $a = y + O(y^{2k+1})$ at the minimum; the reference suggests $k = 5$;
+* `omn_method="non-zone-fourier"`: the first five sine modes of the non-zone label. It is not
+  omnigenous at the minimum, where $a' = 1.02$, 1.06, 1.13 and 1.29 for $k = 1$, 2, 3 and 5
+  instead of 1; `"simple-fourier"` has $a' = 1$;
+* `omn_method="fourier"`: $a = \sum_m$ `label_svals[m]` $\sin(m n_\mathrm{fp}y)$, with modes that can
+  be optimized.
 
 The grid is shifted off the curvature zeros, so $\sigma(0) = \sigma_0$ is imposed on the
-trigonometric interpolant. Both labels have a jump in a high derivative at the maximum or at
-the buffer edges, so convergence in $n_\phi$ is algebraic: repeat the solve on a finer grid.
-With the non-zone label the field gradient converges more slowly than $\iota$: the trace of
-`grad_B_axis` reaches 6 % of its largest entry at $n_\phi = 151$ and 0.6 % at 301, so use a finer
-grid for gradient quantities.
+trigonometric interpolant. The Fourier labels are smooth. The others have a jump in a high
+derivative at the maximum or at the buffer edges, so their convergence in $n_\phi$ is algebraic:
+repeat the solve on a finer grid.
+The field gradient needs a finer grid than $\iota$, because the torsion and $d/\kappa$ vary fast
+near the curvature zero at the field maximum. For the one-period configuration of {cite:t}`jorge2022single`, the trace of `grad_B_axis`
+(which vanishes for an exact divergence-free field) is 6 % of its largest entry at $n_\phi = 151$,
+0.6 % at 301 and 0.06 % at 401, for smooth and non-smooth labels alike. That trace is a
+divergence diagnostic, not a bound on the full gradient error; for that one-period case,
+$n_\phi = 301$ and 401 keep the trace ratio below 1 % and 0.1 %, respectively. Compare results on
+finer grids to verify gradient accuracy.
 The axis must be stellarator symmetric with simple curvature zeros and an integer helicity,
 and $d/\kappa$ must keep one sign. A violated condition or a failed solve raises
 `ValueError`; inside `jit`, `grad` or `vmap`, where nothing can be raised, $\iota$, $\sigma$ and

@@ -179,6 +179,104 @@ def test_several_field_periods(omn_method, nfp, rc2, zs2, d_bar):
         np.testing.assert_allclose(phase - departure, (phase - departure)[100], atol=1e-11)
 
 
+WELLS = dict(rc=[1.0, 0, 0.05], zs=[0.0, 0, -0.2], nfp=2, B0_vals=[1.0, 0.1], d_over_curvature=0.5)
+
+
+def _label(omn_method, **options):
+    """The label a(y), equal to y for an omnigenous field, y = varphi - pi/nfp, and iota."""
+
+    s = nax.Qic(**WELLS, omn_method=omn_method, **options, nphi=201)
+    label = (s.alpha - jnp.pi * (0.5 - s.helicity)) / s.iotaN
+    return np.asarray(s.varphi) - np.pi / 2, np.asarray(label), s
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        dict(omn_method="non-zone-smoother", k_buffer=1, p_buffer=2),
+        dict(omn_method="non-zone-fourier", k_buffer=2),
+        dict(omn_method="simple-fourier", k_buffer=3),
+        dict(omn_method="fourier", label_svals=[0.0, 0.6, -0.1]),
+    ],
+    ids=lambda options: options["omn_method"],
+)
+def test_labels_give_the_field_line_transform(options):
+    """iota equals the rotation of the field lines about the axis."""
+
+    *_, s = _label(**options)
+    np.testing.assert_allclose(s.iota, _field_line_transform(s), atol=1e-8)
+
+
+def test_labels_have_their_defining_smoothness():
+    """Contact with a = y at the minimum, curvature at the maximum, and projected modes."""
+
+    half = np.pi / 2
+    for k in (1, 2, 3):
+        y, label, _ = _label("simple-fourier", k_buffer=k)
+        near = (np.abs(y) > 0.05) & (np.abs(y) < 0.3)
+        order = np.polyfit(np.log(np.abs(y[near])), np.log(np.abs(label - y)[near]), 1)[0]
+        np.testing.assert_allclose(order, 2 * k + 1, atol=0.1)
+
+    # Next to the maximum a is odd in e = pi/nfp - y, plus an e**2 term unless a'' vanishes.
+    quadratic = {}
+    for method in ("non-zone", "non-zone-smoother"):
+        y, label, _ = _label(method, k_buffer=1, p_buffer=2)
+        e = half - y[y > half - 0.3]
+        quadratic[method] = np.linalg.lstsq(np.vander(e, 6)[:, :-1], label[-e.size :])[0][-2]
+    np.testing.assert_allclose(quadratic["non-zone"], -3 / half, rtol=1e-6)
+    np.testing.assert_allclose(quadratic["non-zone-smoother"], 0, atol=1e-6)
+
+    for k in (1, 3):
+        y, full, s = _label("non-zone", k_buffer=k)
+        _, truncated, _ = _label("non-zone-fourier", k_buffer=k)
+        weights = np.asarray(s.geometry.d_varphi_d_phi) * 2 / 201
+        sines = np.sin(2 * y[:, None] * np.arange(1, 9))
+        expected = np.where(np.arange(1, 9) <= 5, (full * weights) @ sines, 0)
+        np.testing.assert_allclose((truncated * weights) @ sines, expected, atol=1e-5)
+
+
+def test_label_modes_are_inputs_with_derivatives():
+    """A one-mode label is the k = 1 case, and iota is differentiable in the modes."""
+
+    np.testing.assert_allclose(
+        _label("fourier", label_svals=[0.0, 0.5])[1], _label("simple-fourier", k_buffer=1)[1]
+    )
+    case = WELLS | dict(omn_method="fourier", nphi=61)
+    function = jax.jit(lambda modes: nax.Qic(**case, label_svals=modes).iota)
+    modes, v, step = jnp.array([0.0, 0.6, -0.1]), jnp.array([0.0, 1.0, 0.7]), 1e-5
+    difference = (function(modes + step * v) - function(modes - step * v)) / (2 * step)
+    np.testing.assert_allclose(jax.grad(function)(modes) @ v, difference, rtol=1e-7)
+
+    # Traced Python sequences (list and tuple) must also work under jit(grad(...)).
+    for wrap in (lambda x: [0.0, x], lambda x: (0.0, x)):
+        scalar_fn = jax.jit(lambda x, wrap=wrap: nax.Qic(**case, label_svals=wrap(x)).iota)
+        x0 = 0.5
+        fd = (scalar_fn(x0 + step) - scalar_fn(x0 - step)) / (2 * step)
+        np.testing.assert_allclose(jax.jit(jax.grad(scalar_fn))(x0), fd, rtol=1e-7)
+
+
+def test_qi_inputs_legacy_positional_constructor_defaults():
+    """Old positional QiInputs calls without label_svals/p_buffer keep working."""
+
+    axis = nax.Qic(**WELLS, nphi=61).inputs.axis
+    inputs = nax.QiInputs(
+        axis,
+        jnp.asarray(WELLS["B0_vals"], dtype=float),
+        jnp.zeros(1),
+        jnp.asarray(WELLS["d_over_curvature"], dtype=float),
+        jnp.asarray(0.2 * jnp.pi / WELLS["nfp"]),
+        jnp.asarray(0.0),
+        jnp.asarray(0.0),
+        "non-zone",
+        1,
+        61,
+        1,
+        1,
+    )
+    np.testing.assert_array_equal(inputs.label_svals, jnp.zeros(1))
+    assert inputs.p_buffer == 2
+
+
 def _iota(x, case):
     names = dict(rc=x[:7], zs=x[7:20], B0_vals=x[20:22], d_svals=x[22:26])
     scalars = dict(d_over_curvature=x[26], delta=x[27], sigma0=x[28], I2=x[29])
@@ -237,6 +335,8 @@ def test_inputs_and_unsupported_outputs_are_rejected():
         ({"sG": 0}, "sG"),
         ({"omn_method": "none"}, "omn_method"),
         ({"k_buffer": 0}, "k_buffer"),
+        ({"omn_method": "non-zone-smoother", "p_buffer": 1}, "must differ"),
+        ({"omn_method": "fourier", "label_svals": 0.5}, "label_svals"),
         ({"nphi": 60}, "odd nphi"),
         ({"inflection_modes": (1, 2)}, "even and odd"),
     ):
