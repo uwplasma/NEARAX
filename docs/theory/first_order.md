@@ -179,7 +179,8 @@ The axis must be stellarator symmetric with simple curvature zeros and an intege
 and $d/\kappa$ must keep one sign. A violated condition or a failed solve raises
 `ValueError`; inside `jit`, `grad` or `vmap`, where nothing can be raised, $\iota$, $\sigma$ and
 their derivatives are NaN. Second order is not available for these fields. See {doc}`vmec` for
-their boundaries and {doc}`../examples/16_first_order_qi`.
+their boundaries, {doc}`../user_guide/qi_smooth_methods` for smoothness trade-offs and
+caveats, and {doc}`../examples/16_first_order_qi`.
 
 ## Reference values
 

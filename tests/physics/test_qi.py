@@ -469,3 +469,44 @@ def test_vmec_input_of_a_quasi_isodynamic_field(tmp_path):
     assert not export.lasym and export.pressure_axis == 0
     np.testing.assert_allclose((export.phiedge, export.curtor), (4e-4 * np.pi, 100.0), rtol=1e-12)
     assert "omn_method = buffer" in export.path.read_text()
+
+
+def test_even_spline_smoothness_and_endpoint_matching():
+    """Degree-7 even periodic spline interpolates knots, is even at endpoints, and is C^2 smooth."""
+
+    from nearax.first_order import _even_spline
+
+    values = jnp.asarray([0.50, 0.54, 0.46, 0.58, 0.52])
+    knots = jnp.arange(values.size, dtype=float)
+    np.testing.assert_allclose(_even_spline(values, knots), values, rtol=1e-12, atol=1e-12)
+
+    # Even symmetry at both endpoints (varphi = 0 and varphi = pi / nfp): first derivative vanishes.
+    slope = jax.vmap(jax.grad(lambda t: _even_spline(values, jnp.atleast_1d(t))[0]))
+    curv = jax.vmap(jax.grad(lambda t: slope(jnp.atleast_1d(t))[0]))
+    np.testing.assert_allclose(slope(jnp.asarray([0.0, float(values.size - 1)])), 0.0, atol=1e-11)
+
+    # C^2 continuity across interior knots.
+    eps = 1e-5
+    left = curv(knots[1:-1] - eps)
+    right = curv(knots[1:-1] + eps)
+    np.testing.assert_allclose(left, right, rtol=1e-3, atol=1e-3)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        dict(omn_method="non-zone-smoother", k_buffer=2, p_buffer=3),
+        dict(omn_method="simple-fourier", k_buffer=5),
+        dict(omn_method="non-zone-fourier", k_buffer=2),
+        dict(omn_method="fourier", label_svals=[0.0, 0.45, -0.12, 0.03]),
+    ],
+)
+def test_smooth_label_modes_grad_parity(overrides):
+    """jax.grad matches central finite differences for all smooth QI label modes."""
+
+    def fn(d_bar):
+        return nax.Qic(**(NON_ZONE | {"nphi": 61, "d_over_curvature": d_bar} | overrides)).iota
+
+    d0, h = 0.52, 1e-5
+    fd = (float(fn(d0 + h)) - float(fn(d0 - h))) / (2 * h)
+    np.testing.assert_allclose(float(jax.grad(fn)(d0)), fd, rtol=1e-6)
