@@ -387,10 +387,7 @@ def _axis_geometry(
         B0_over_abs_G0 = nphi / jnp.sum(d_l_d_phi)
         abs_G0_over_B0 = 1 / B0_over_abs_G0
         d_varphi_d_phi = B0_over_abs_G0 * d_l_d_phi
-        varphi = jnp.concatenate(
-            (jnp.zeros(1, dtype=d_l_d_phi.dtype), jnp.cumsum(d_l_d_phi[:-1] + d_l_d_phi[1:]))
-        )
-        varphi = varphi * (0.5 * d_phi * 2 * jnp.pi / axis_length)
+        varphi = periodic_antiderivative(d_varphi_d_phi, period=period)
     else:
         varphi, d_varphi_d_phi = _qi_map(phi, d_l_d_phi, period, qi_field)
         abs_G0_over_B0 = d_l_d_phi / d_varphi_d_phi

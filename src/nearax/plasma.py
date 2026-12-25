@@ -222,10 +222,9 @@ def arclength_boozer_angle(solution: NearAxisSolution) -> jax.Array:
 
     This is the periodic spectral antiderivative of ``d_varphi_d_phi`` with
     ``varphi(0) = 0``. Because ``d_varphi_d_phi`` has unit mean, the increment
-    over one field period is exactly ``2*pi/nfp``. The stored
-    ``geometry.varphi`` keeps pyQSC's cumulative-trapezoid definition, whose
-    error is ``O(h**2)``; inside the finite-part integral that error sets an
-    ``O(h**2)`` floor, so the integral uses this angle instead.
+    over one field period is exactly ``2*pi/nfp``. This matches
+    ``geometry.varphi`` for constant-``B0`` solutions and pins the first node
+    to ``0`` for shifted grids.
     """
 
     geometry = solution.geometry
@@ -300,7 +299,7 @@ def regularized_axis_integral(solution: NearAxisSolution) -> jax.Array:
     Euler--Maclaurin). ``a1*h**2`` is estimated from the four neighbouring
     weighted samples with the smooth ``h**2`` term eliminated, leaving an
     ``O(h**4)`` error. The angle is the spectral arclength angle of
-    :func:`arclength_boozer_angle`, not the trapezoidal ``geometry.varphi``.
+    :func:`arclength_boozer_angle`.
     """
 
     source_varphi, source_position, source_tangent, weights = _full_torus_axis_samples(solution)

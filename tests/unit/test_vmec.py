@@ -647,8 +647,7 @@ def test_periodic_cubic_spline_convergence_for_qa_and_qh():
     assert np.log(e_qa31 / e_qa61) / np.log(61 / 31) > 3.3
     assert np.log(e_qa61 / e_qa101) / np.log(101 / 61) > 3.5
 
-    # QH (nonzero helicity): ~5.9e-6 m at nphi=61 vs ~1.6e-4 m linear; remaining O(1/nphi^2)
-    # floor comes from trapezoidal varphi integration in geometry.py.
+    # QH (nonzero helicity): converges at ~4th order with spectral varphi (~4.8e-8 m at nphi=61).
     qh_ref = nax.vmec_boundary(
         solve_configuration("qh", nphi=181, order="r2"), 0.05, ntheta=ntheta, mpol=mpol, ntor=ntor
     )
@@ -659,7 +658,7 @@ def test_periodic_cubic_spline_convergence_for_qa_and_qh():
         solve_configuration("qh", nphi=61, order="r2"), 0.05, ntheta=ntheta, mpol=mpol, ntor=ntor
     )
     e_qh31, e_qh61 = max_err(qh31, qh_ref), max_err(qh61, qh_ref)
-    assert e_qh61 < 1.0e-5 and e_qh61 < 0.3 * e_qh31
+    assert e_qh61 < 1.0e-7 and np.log(e_qh31 / e_qh61) / np.log(61 / 31) > 3.5
 
 
 @pytest.mark.parametrize(

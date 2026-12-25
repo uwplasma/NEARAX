@@ -79,8 +79,8 @@ $$
 {func}`~nearax.regularized_axis_integral` evaluates it as follows.
 
 1. The angle is the spectral antiderivative of $d\varphi/d\phi$ (exact increment
-   $2\pi/n_\mathrm{fp}$ per period), not the trapezoidal `geometry.varphi`, whose
-   $O(h^2)$ error would set a floor on the integral.
+   $2\pi/n_\mathrm{fp}$ per period, pinned to $0$ at the first node; equal to
+   `geometry.varphi` for constant $B_0$).
 2. The bounded integrand behaves near the coincident node as
    $c\,\mathrm{sign}(s) + a_1|s| + \text{smooth} + O(|s|^3)$. The coincident node is given
    the value 0, the mean of the two one-sided limits

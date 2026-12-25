@@ -74,7 +74,7 @@ def test_qh_helicity_and_iota_match_pyqsc():
 
 
 def test_asymmetric_axis_geometry_matches_independent_fortran_reference():
-    """Curvature, torsion and varphi of a non-symmetric axis match an independent Fortran code."""
+    """Curvature, torsion and trapezoidal d_varphi_d_phi sum match an independent Fortran code."""
 
     axis = Axis(
         rc=[1.3, 0.3, 0.01, -0.001],
@@ -105,7 +105,13 @@ def test_asymmetric_axis_geometry_matches_independent_fortran_reference():
 
     np.testing.assert_allclose(geometry.curvature, curvature, rtol=2e-13, atol=2e-13)
     np.testing.assert_allclose(geometry.torsion, torsion, rtol=2e-13, atol=2e-13)
-    np.testing.assert_allclose(geometry.varphi, varphi, rtol=2e-13, atol=2e-13)
+    # The Fortran reference integrates d_varphi_d_phi by the trapezoidal rule, while nearax
+    # uses the spectral antiderivative; compare the trapezoidal sum of our integrand at the
+    # same 2e-13 tolerance so the integrand itself remains checked against Fortran.
+    d_phi = 2 * np.pi / (axis.nfp * 15)
+    slope = np.asarray(geometry.d_varphi_d_phi)
+    trapezoidal_varphi = np.concatenate(([0.0], 0.5 * d_phi * np.cumsum(slope[:-1] + slope[1:])))
+    np.testing.assert_allclose(trapezoidal_varphi, varphi, rtol=2e-13, atol=2e-13)
 
 
 SECOND_ORDER_SAMPLES = {
