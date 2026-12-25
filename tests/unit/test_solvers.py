@@ -7,6 +7,7 @@ import pytest
 
 from nearax.solvers import (
     RootSolveOptions,
+    _linear_columns_converged,
     dense_newton_root,
     implicit_dense_linear_solve,
     implicit_dense_root,
@@ -216,6 +217,100 @@ def test_solver_option_and_shape_guards():
     ):
         with pytest.raises(ValueError, match=message):
             implicit_dense_linear_solve(jnp.eye(2), jnp.ones(2), **kwargs)
+
+
+def test_roundoff_scaled_linear_convergence_and_bad_solve_rejection():
+    """Roundoff floor accepts operator-scaled rounding error while rejecting bad solves."""
+
+    # Well-conditioned system where ||A||_inf * ||x||_inf >> ||b||_inf: a tiny residual at
+    # the matrix-vector roundoff level exceeds 1e-11 * ||b||_inf but is far below the floor.
+    n = 200
+    a_well = jnp.eye(n).at[0, 0].set(1.0e5).at[0, 1].set(-1.0e5)
+    rhs = jnp.zeros(n).at[1].set(1.0)
+    sol_exact = jnp.linalg.solve(a_well, rhs)
+    # Construct a solution with operator-scale roundoff residual (1e-15 * ||A|| ||x||)
+    # that exceeds 1e-11 * ||b||_inf (= 1e-11) while staying below the roundoff floor.
+    r_roundoff = 1.0e-15 * jnp.max(jnp.sum(jnp.abs(a_well), axis=1)) * jnp.max(jnp.abs(sol_exact))
+    rhs_norm = jnp.max(jnp.abs(rhs))
+    assert float(r_roundoff / rhs_norm) > 1e-11
+    assert bool(
+        _linear_columns_converged(
+            a_well,
+            sol_exact,
+            rhs,
+            r_roundoff,
+            rhs_norm,
+            residual_tolerance=1e-11,
+            well_conditioned=jnp.asarray(True),
+        )
+    )
+    # A genuinely bad residual (above the roundoff floor) must still fail.
+    r_bad = jnp.asarray(1.0e-6)
+    assert not bool(
+        _linear_columns_converged(
+            a_well,
+            sol_exact,
+            rhs,
+            r_bad,
+            rhs_norm,
+            residual_tolerance=1e-11,
+            well_conditioned=jnp.asarray(True),
+        )
+    )
+    # Multi-column RHS: one column at roundoff floor and one genuinely bad column must fail.
+    assert not bool(
+        _linear_columns_converged(
+            a_well,
+            jnp.stack([sol_exact, sol_exact], axis=-1),
+            jnp.stack([rhs, rhs], axis=-1),
+            jnp.asarray([r_roundoff, r_bad]),
+            jnp.asarray([rhs_norm, rhs_norm]),
+            residual_tolerance=1e-11,
+            well_conditioned=jnp.asarray(True),
+        )
+    )
+    # Explicit zero tolerance must never invoke the roundoff floor.
+    assert not bool(
+        _linear_columns_converged(
+            a_well,
+            sol_exact,
+            rhs,
+            jnp.asarray(1.0e-16),
+            rhs_norm,
+            residual_tolerance=0.0,
+            well_conditioned=jnp.asarray(True),
+        )
+    )
+    # An ill-conditioned solve must not invoke the roundoff floor.
+    assert not bool(
+        _linear_columns_converged(
+            a_well,
+            sol_exact,
+            rhs,
+            r_roundoff,
+            rhs_norm,
+            residual_tolerance=1e-11,
+            well_conditioned=jnp.asarray(False),
+        )
+    )
+
+    # End-to-end: ill-conditioned linear solve with residual_tolerance=1e-8 still fails
+    # convergence and poisons both forward-mode JVP and reverse-mode grad with NaN.
+    def bad_solve(scale):
+        matrix = jnp.asarray([[1.0, 1.0], [1.0, 1.0 + 1e-12 * scale]])
+        return implicit_dense_linear_solve(
+            matrix, jnp.asarray([1e-6, 0.0]), residual_tolerance=1e-8
+        )[0]
+
+    _, bad_report = implicit_dense_linear_solve(
+        jnp.asarray([[1.0, 1.0], [1.0, 1.0 + 1e-12]]),
+        jnp.asarray([1e-6, 0.0]),
+        residual_tolerance=1e-8,
+    )
+    assert not bool(bad_report.converged)
+    assert not bool(bad_report.well_conditioned)
+    assert np.isnan(jax.grad(lambda s: jnp.sum(bad_solve(s)))(1.0))
+    assert np.all(np.isnan(jax.jvp(bad_solve, (1.0,), (1.0,))[1]))
 
 
 def test_import_nearax_loads_solvax_guards():

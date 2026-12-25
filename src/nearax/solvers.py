@@ -273,6 +273,46 @@ def implicit_dense_root(
     return _gate_tangent(root, jax.lax.stop_gradient(regular)), report
 
 
+def _linear_columns_converged(
+    matrix: jax.Array,
+    solution: jax.Array,
+    right_hand_side: jax.Array,
+    column_residual_norms: jax.Array,
+    column_rhs_norms: jax.Array,
+    *,
+    residual_tolerance: float,
+    well_conditioned: jax.Array,
+) -> jax.Array:
+    """Whether every column meets ``residual_tolerance`` or its roundoff floor.
+
+    The roundoff floor scales with the operator/solution magnitude,
+    ``max(4, n) * eps * (||A||_inf ||x_j||_inf + ||b_j||_inf)``, which grows
+    with the grid for spectral differentiation operators (Higham, *Accuracy
+    and Stability of Numerical Algorithms*, Ch. 7). It applies only when
+    ``residual_tolerance > 0`` and ``well_conditioned`` holds, so explicit
+    zero-tolerance checks and ill-conditioned bad solves stay unconverged.
+    """
+
+    dtype = right_hand_side.dtype
+    tiny = jnp.finfo(dtype).tiny
+    base_tolerance = residual_tolerance * jnp.maximum(column_rhs_norms, tiny)
+    stopped_matrix = jax.lax.stop_gradient(matrix)
+    stopped_solution = jax.lax.stop_gradient(solution)
+    stopped_rhs = jax.lax.stop_gradient(right_hand_side)
+    matrix_norm = jnp.max(jnp.sum(jnp.abs(stopped_matrix), axis=1))
+    solution_norms = jnp.max(jnp.abs(stopped_solution), axis=0)
+    rhs_norms = jnp.max(jnp.abs(stopped_rhs), axis=0)
+    roundoff_factor = max(4.0, float(stopped_matrix.shape[0])) * jnp.finfo(dtype).eps
+    roundoff_floor = roundoff_factor * (matrix_norm * solution_norms + rhs_norms)
+    use_floor = (residual_tolerance > 0) & jax.lax.stop_gradient(well_conditioned)
+    tolerance = jnp.where(
+        use_floor & jnp.isfinite(roundoff_floor),
+        jnp.maximum(base_tolerance, roundoff_floor),
+        base_tolerance,
+    )
+    return jnp.all(column_residual_norms <= tolerance)
+
+
 def implicit_dense_linear_solve(
     matrix: ArrayLike,
     right_hand_side: ArrayLike,
@@ -289,8 +329,10 @@ def implicit_dense_linear_solve(
     ``well_conditioned``; the exact 2-norm condition number (an SVD) is
     computed only with ``exact_condition_number=True``.
     Derivatives are attached only when the solve converged (finite solution,
-    per-column relative residual within ``residual_tolerance``); otherwise
-    tangents and cotangents of the solution are NaN.
+    and each column residual within ``residual_tolerance * ||b_j||_inf`` or,
+    for well-conditioned solves with ``residual_tolerance > 0``, its
+    operator/solution roundoff floor); otherwise tangents and cotangents of
+    the solution are NaN.
     """
 
     if residual_tolerance < 0:
@@ -340,8 +382,16 @@ def implicit_dense_linear_solve(
         & jnp.isfinite(residual_norm)
         & jnp.isfinite(condition_estimate)
     )
-    converged = finite & jnp.all(column_relative_residuals <= residual_tolerance)
     well_conditioned = finite & (condition_estimate <= condition_limit)
+    converged = finite & _linear_columns_converged(
+        matrix,
+        solution,
+        right_hand_side,
+        column_residual_norms,
+        column_rhs_norms,
+        residual_tolerance=residual_tolerance,
+        well_conditioned=well_conditioned,
+    )
     solution = _gate_tangent(solution, jax.lax.stop_gradient(converged))
     report = LinearSolveReport(
         residual_norm=residual_norm,

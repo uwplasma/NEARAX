@@ -13,7 +13,12 @@ import jax
 import jax.numpy as jnp
 
 from nearax.models import LinearSolveReport, NearAxisSolution, SecondOrderData
-from nearax.solvers import _gate_tangent, _infinity_norm, implicit_dense_linear_solve
+from nearax.solvers import (
+    _gate_tangent,
+    _infinity_norm,
+    _linear_columns_converged,
+    implicit_dense_linear_solve,
+)
 from nearax.spectral import _untwist, periodic_antiderivative
 
 MU0 = 4e-7 * jnp.pi
@@ -426,8 +431,16 @@ def _solve_affine_B20_pair(
             & jnp.isfinite(residual_norm)
             & jnp.isfinite(condition_estimate)
         )
-        converged = finite & (relative_residual_norm <= residual_tolerance)
         well_conditioned = finite & (condition_estimate <= condition_limit)
+        converged = finite & _linear_columns_converged(
+            matrix,
+            sol_opt,
+            rhs_opt,
+            residual_norm,
+            rhs_norm,
+            residual_tolerance=residual_tolerance,
+            well_conditioned=well_conditioned,
+        )
         sol_opt = _gate_tangent(sol_opt, jax.lax.stop_gradient(converged))
         report = LinearSolveReport(
             residual_norm=residual_norm,

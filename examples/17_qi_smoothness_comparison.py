@@ -117,10 +117,11 @@ def save_comparison_plot(solutions: dict[str, nax.NearAxisSolution], output: Pat
         spec = np.maximum(spec / np.max(spec), 1e-16)
         modes = np.arange(len(spec))
 
-        axes[0, 0].plot(varphi, a_label - y, label=name)
-        axes[0, 1].plot(varphi, window, label=name)
-        axes[1, 0].plot(varphi, sigma, label=name)
-        axes[1, 1].semilogy(modes, spec, label=name)
+        style = "--" if name == "spline" else "-"
+        axes[0, 0].plot(varphi, a_label - y, linestyle=style, label=name)
+        axes[0, 1].plot(varphi, window, linestyle=style, label=name)
+        axes[1, 0].plot(varphi, sigma, linestyle=style, label=name)
+        axes[1, 1].semilogy(modes, spec, linestyle=style, label=name)
 
     axes[0, 0].set(title="Departure from omnigenity: $a(\\varphi) - y$", xlabel="$\\varphi$")
     axes[0, 1].set(title="Window factor: $w = 1 - da/d\\varphi$", xlabel="$\\varphi$")
