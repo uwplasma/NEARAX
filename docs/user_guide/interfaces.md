@@ -11,7 +11,10 @@ export.boundary.maximum_R_reconstruction_error
 
 `to_vmec` writes a fixed-boundary `&INDATA` file and returns a
 {class}`~nearax.VmecExport` with the path, the {class}`~nearax.VmecBoundary`, the
-profile values and `lasym`. It raises before writing if the boundary angle inversion
+profile values and `lasym`. The returned Fourier coefficients and reconstruction
+errors reflect the modes written after symmetry and tolerance filtering. The sampled
+`R` and `Z` remain the original surface. Use {func}`~nearax.vmec_boundary` for the
+unfiltered projection. The exporter raises before writing if the boundary angle inversion
 fails; reduce `r` or raise `newton_iterations`. See {doc}`../theory/vmec` for the
 algorithm, the file contents and the `MPOL = mpol + 1` convention.
 {func}`~nearax.vmec_boundary` is the jittable, differentiable part without file I/O.

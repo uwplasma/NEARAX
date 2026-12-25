@@ -420,36 +420,52 @@ def _format_sequence(values: Any, integer: bool = False) -> str:
     return ", ".join(str(int(v)) if integer else f"{float(v):.16e}" for v in values)
 
 
-def _coefficient_lines(
-    boundary: VmecBoundary, *, lasym: bool, coefficient_tolerance: float
-) -> list[str]:
-    arrays = tuple(
-        jax.device_get(value) for value in (boundary.RBC, boundary.RBS, boundary.ZBC, boundary.ZBS)
-    )
-    RBC, RBS, ZBC, ZBS = arrays
+def _written_boundary(
+    boundary: VmecBoundary, *, lasym: bool, tolerance: float, nfp: int
+) -> tuple[VmecBoundary, list[str]]:
+    """Apply the file's mode selection once for the text and the reconstruction errors."""
+    raw = np.stack(jax.device_get((boundary.RBC, boundary.RBS, boundary.ZBC, boundary.ZBS)))
+    if not lasym:
+        raw[1:3] = 0
+    # A surviving mode is written in full, including its subthreshold partners.
+    keep = np.any(np.abs(raw) > tolerance, axis=0)
+    raw[:, ~keep] = 0
+    RBC, RBS, ZBC, ZBS = raw
     lines: list[str] = []
-    for m in range(boundary.mpol + 1):
-        for n in range(-boundary.ntor, boundary.ntor + 1):
-            index = n + boundary.ntor
-            symmetric_nonzero = (
-                abs(RBC[index, m]) > coefficient_tolerance
-                or abs(ZBS[index, m]) > coefficient_tolerance
+    for m, index in np.argwhere(keep.T):
+        n = index - boundary.ntor
+        lines.append(
+            f"  RBC({n:03d},{m:03d}) = {RBC[index, m]:+.16e},"
+            f" ZBS({n:03d},{m:03d}) = {ZBS[index, m]:+.16e}"
+        )
+        if lasym:
+            lines.append(
+                f"  RBS({n:03d},{m:03d}) = {RBS[index, m]:+.16e},"
+                f" ZBC({n:03d},{m:03d}) = {ZBC[index, m]:+.16e}"
             )
-            asymmetric_nonzero = lasym and (
-                abs(RBS[index, m]) > coefficient_tolerance
-                or abs(ZBC[index, m]) > coefficient_tolerance
-            )
-            if symmetric_nonzero or asymmetric_nonzero:
-                lines.append(
-                    f"  RBC({n:03d},{m:03d}) = {RBC[index, m]:+.16e},"
-                    f" ZBS({n:03d},{m:03d}) = {ZBS[index, m]:+.16e}"
-                )
-                if lasym:
-                    lines.append(
-                        f"  RBS({n:03d},{m:03d}) = {RBS[index, m]:+.16e},"
-                        f" ZBC({n:03d},{m:03d}) = {ZBC[index, m]:+.16e}"
-                    )
-    return lines
+
+    def error(grid, cosine, sine):
+        fit = _reconstruct_surface(
+            cosine,
+            sine,
+            ntheta=boundary.ntheta,
+            nphi=grid.shape[1],
+            nfp=nfp,
+            mpol=boundary.mpol,
+            ntor=boundary.ntor,
+        )
+        return jnp.max(jnp.abs(grid - fit))
+
+    rc, rs, zc, zs = map(jnp.asarray, raw)
+    return dataclasses.replace(
+        boundary,
+        RBC=rc,
+        RBS=rs,
+        ZBC=zc,
+        ZBS=zs,
+        maximum_R_reconstruction_error=error(boundary.R, rc, rs),
+        maximum_Z_reconstruction_error=error(boundary.Z, zc, zs),
+    ), lines
 
 
 def to_vmec(
@@ -499,7 +515,6 @@ def to_vmec(
         toroidal_angle_tolerance=toroidal_angle_tolerance,
     )
     jax.tree.map(lambda value: value.block_until_ready(), boundary)
-    conversion_seconds = perf_counter() - start
     if not bool(boundary.toroidal_angle_converged):
         residual = float(boundary.maximum_toroidal_angle_residual)
         tolerance = float(boundary.toroidal_angle_tolerance)
@@ -513,6 +528,11 @@ def to_vmec(
     lasym = _is_asymmetric(boundary, solution, tolerance=coefficient_tolerance)
     inputs = solution.inputs
     axis = inputs.axis
+    boundary, coefficient_lines = _written_boundary(
+        boundary, lasym=lasym, tolerance=coefficient_tolerance, nfp=axis.nfp
+    )
+    jax.block_until_ready(boundary)
+    conversion_seconds = perf_counter() - start
     pressure_axis, phiedge, curtor = map(float, _near_axis_profiles(inputs, radius))
     if solution.qi is None:
         shape = f"etabar = {float(inputs.etabar):.16e}"
@@ -559,9 +579,7 @@ def to_vmec(
         f"  ZAXIS_CS = {_format_sequence(-axis.zs)}",
         "! Boundary coefficients",
     ]
-    lines.extend(
-        _coefficient_lines(boundary, lasym=lasym, coefficient_tolerance=coefficient_tolerance)
-    )
+    lines.extend(coefficient_lines)
     lines.append("/")
     output_path = Path(filename)
     output_path.parent.mkdir(parents=True, exist_ok=True)
