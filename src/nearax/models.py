@@ -157,6 +157,9 @@ class NearAxisInputs:
             object.__setattr__(self, name, value)
 
 
+QI_LABELS = "buffer non-zone non-zone-smoother non-zone-fourier simple-fourier fourier".split()
+
+
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True)
 class QiInputs:
@@ -169,8 +172,10 @@ class QiInputs:
     delta: jax.Array
     sigma0: jax.Array
     I2: jax.Array
+    label_svals: jax.Array  # sine modes of a Fourier label about the field minimum
     omn_method: str = field(metadata={"static": True})
     k_buffer: int = field(metadata={"static": True})
+    p_buffer: int = field(metadata={"static": True})
     nphi: int = field(metadata={"static": True})
     sG: int = field(metadata={"static": True})
     spsi: int = field(metadata={"static": True})
@@ -181,10 +186,13 @@ class QiInputs:
     def __post_init__(self) -> None:
         if self.sG not in (-1, 1) or self.spsi not in (-1, 1):
             raise ValueError("sG and spsi must be +1 or -1.")
-        if self.omn_method not in ("buffer", "non-zone"):
-            raise ValueError("omn_method must be 'buffer' or 'non-zone'.")
-        if type(self.k_buffer) is not int or self.k_buffer < 1:
-            raise ValueError("k_buffer must be a positive integer.")
+        if self.omn_method not in QI_LABELS:
+            raise ValueError(f"omn_method must be one of {', '.join(QI_LABELS)}.")
+        for name in ("k_buffer", "p_buffer"):
+            if type(getattr(self, name)) is not int or getattr(self, name) < 1:
+                raise ValueError(f"{name} must be a positive integer.")
+        if self.omn_method == "non-zone-smoother" and self.k_buffer == self.p_buffer:
+            raise ValueError("k_buffer and p_buffer must differ for 'non-zone-smoother'.")
 
     @property
     def B0(self) -> jax.Array:
