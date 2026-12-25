@@ -60,7 +60,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
         with:
           use_oidc: true
-          fail_ci_if_error: true
+          fail_ci_if_error: false
 
   package:
     runs-on: ubuntu-latest
