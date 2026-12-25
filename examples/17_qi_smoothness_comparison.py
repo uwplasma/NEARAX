@@ -46,7 +46,7 @@ NPHI = 301
 
 
 def fourier_tail_ratio(signal: np.ndarray) -> float:
-    """Ratio of the RMS amplitude in the upper half of the rFFT spectrum to the DC/peak mode."""
+    """RMS amplitude of the upper half of the cylindrical-phi rFFT spectrum, normalized by peak."""
 
     spectrum = np.abs(np.fft.rfft(np.asarray(signal)))
     cutoff = len(spectrum) // 2
@@ -62,7 +62,7 @@ def grad_b_trace_error(solution: nax.NearAxisSolution) -> float:
 
 
 def build_cases(nphi: int = NPHI) -> dict[str, nax.NearAxisSolution]:
-    """Solve all six smooth-QI comparison cases on the same axis."""
+    """Solve six comparison configurations (five label modes plus a spline amplitude variant)."""
 
     base = dict(rc=RC, zs=ZS, B0_vals=B0_VALS, d_over_curvature=D_BAR, d_svals=D_SVALS, nphi=nphi)
     spline_knots = [D_BAR * 0.96, D_BAR * 1.00, D_BAR * 1.04, D_BAR * 1.02, D_BAR * 0.98]
@@ -101,7 +101,7 @@ def print_summary(solutions: dict[str, nax.NearAxisSolution]) -> None:
 
 
 def save_comparison_plot(solutions: dict[str, nax.NearAxisSolution], output: Path) -> None:
-    """Save a 2x2 figure comparing label a, window 1-a', sigma, and sigma Fourier decay."""
+    """Save a 2x2 figure comparing label a, window 1-a', sigma, and cylindrical-phi rFFT decay."""
 
     import matplotlib.pyplot as plt
 
@@ -126,8 +126,11 @@ def save_comparison_plot(solutions: dict[str, nax.NearAxisSolution], output: Pat
     axes[0, 1].set(title="Window factor: $w = 1 - da/d\\varphi$", xlabel="$\\varphi$")
     axes[1, 0].set(title="First-order $\\sigma(\\varphi)$", xlabel="$\\varphi$")
     axes[1, 1].set(
-        title="Normalized Fourier spectrum $|\\hat{\\sigma}_k| / \\max|\\hat{\\sigma}|$",
-        xlabel="Toroidal mode $k$",
+        title=(
+            "Normalized cylindrical-$\\phi$ rFFT spectrum "
+            "$|\\hat{\\sigma}_k| / \\max|\\hat{\\sigma}|$"
+        ),
+        xlabel="Cylindrical-$\\phi$ Fourier mode $k$",
         ylim=(1e-15, 2.0),
     )
     axes[0, 0].legend(fontsize=8, loc="best")

@@ -14,9 +14,9 @@ where $y \equiv \varphi - \pi/n_\mathrm{fp} \in [-\pi/n_\mathrm{fp}, \pi/n_\math
 
 To make $a(\varphi)$ periodic, Plunk, Landreman & Helander (2019) introduced **buffer zones** of width $\delta$ around $\varphi = 0$ using a piecewise quartic polynomial joined with $C^2$ continuity at the buffer edges $\varphi = \delta$ and $\varphi = 2\pi/n_\mathrm{fp} - \delta$. Because the third derivative $a'''(\varphi)$ jumps at the buffer edges:
 
-- The spectral derivative $D_\varphi a$ exhibits Gibbs ringing at finite $n_\phi$.
-- The Fourier coefficients of $\sigma(\varphi)$, $X_1(\varphi)$, and $Y_1(\varphi)$ decay only **algebraically** ($O(k^{-4})$) rather than exponentially.
-- High-order derivatives needed for $\nabla\mathbf{B}$ and VMEC boundary reconstruction converge algebraically rather than spectrally in $n_\phi$.
+- The spectral derivative $D_\varphi a$ exhibits Gibbs ringing at finite $n_\phi$, leaking small nonzero values of $w = 1 - D_\varphi a$ into the analytic interior.
+- The Fourier coefficients of the piecewise $C^2$ label $a(\varphi)$ itself decay only **algebraically** ($O(k^{-4})$) rather than exponentially.
+- The convergence and spectral decay of the full solution ($\sigma$, $X_1$, $Y_1$, $\nabla\mathbf{B}$, and VMEC boundary modes) depend on both the label and the regularity of the axis geometry and amplitude $d(\varphi)$.
 
 `nearax.Qic` provides smooth global and spectral alternatives for both the field-line label $a(\varphi)$ and the first-order amplitude $d(\varphi)$.
 
@@ -40,7 +40,7 @@ With $x = n_\mathrm{fp}\,y / \pi \in [-1, 1]$ and $y = \varphi - \pi/n_\mathrm{f
    \qquad
    u = \mathrm{clip}\!\left(\frac{\pi/n_\mathrm{fp} - |y|}{\delta},\,0,\,1\right).
    $$
-   Exact omnigenity ($w = 0$) outside the buffer; $C^2$ at the buffer edges.
+   Analytically exact omnigenity ($w = 0$) outside the buffer, with $C^2$ continuity at the buffer edges. Because `Qic` computes $w = 1 - D_\varphi a$ numerically with the spectral differentiation matrix, Gibbs ringing from the $a'''$ jump leaks into the interior (for example, $\max |w| \approx 1.35\times 10^{-3}$ inside $|y| < 0.8\pi$ at `nphi = 301` on the Jorge et al. 2022 axis).
 
 3. **`"non-zone-smoother"`** (Camacho Mata et al. 2022):
    $$
@@ -70,7 +70,7 @@ With $x = n_\mathrm{fp}\,y / \pi \in [-1, 1]$ and $y = \varphi - \pi/n_\mathrm{f
 | `omn_method` | Smoothness | $a'(0)$ at minimum | Label spectral decay | Typical use case |
 |---|---|---|---|---|
 | `"non-zone"` (default) | $C^1$ at max | $1$ | Algebraic | Default global QI baseline |
-| `"buffer"` | $C^2$ (piecewise) | $1$ (exact on interior) | Algebraic | Exact interior omnigenity & PLH 2019 parity |
+| `"buffer"` | $C^2$ (piecewise) | $1$ (analytic interior; numerical ringing) | Algebraic | Analytic interior omnigenity & PLH 2019 parity |
 | `"non-zone-smoother"` | $C^3$ at max | $1$ | Faster algebraic | Smoother global QI without Fourier modes |
 | `"non-zone-fourier"` | $C^\infty$ | $\neq 1$ (see caveat) | Exponential | Legacy comparison with `pyQIC` (see `nfp` caveat) |
 | `"simple-fourier"` | $C^\infty$ | $1$ (exact) | Exponential | Smooth QI optimization candidate |
@@ -78,10 +78,10 @@ With $x = n_\mathrm{fp}\,y / \pi \in [-1, 1]$ and $y = \varphi - \pi/n_\mathrm{f
 
 ### Smoothness Trade-Offs and Axis-Limited Resolution
 
-Run `python examples/17_qi_smoothness_comparison.py` (optionally with `--plot`) to compare all six modes on the one-period QI axis of Jorge et al. (2022) at `nphi = 301`:
+Run `python examples/17_qi_smoothness_comparison.py` (optionally with `--plot`) to compare six configurations on the one-period QI axis of Jorge et al. (2022) at `nphi = 301`—five `omn_method` label modes (`"buffer"`, `"non-zone"`, `"non-zone-smoother"`, `"non-zone-fourier"`, `"simple-fourier"`) plus a degree-7 `d_over_curvature_spline` amplitude variant (the user-supplied `"fourier"` mode is exercised directly in the test suite):
 
-- Smooth global Fourier labels (`"simple-fourier"`, `"fourier"`) eliminate derivative jumps in $a(\varphi)$, at the cost of a nonzero departure from exact omnigenity across the period rather than confining it to a buffer of width $\delta$.
-- Spectral convergence of the full solution also depends on the axis itself: on the strongly shaped one-period Jorge et al. (2022) axis in `float64` (`JAX_ENABLE_X64=true`), rapid variation of torsion and $d/\kappa$ near the curvature zero limits the upper-half `sigma` Fourier tail ($\approx 3.2\times 10^{-6}$ to $4.1\times 10^{-6}$) and `grad_B_axis` relative trace ($\approx 4.8\times 10^{-3}$ to $6.3\times 10^{-3}$) at `nphi = 301` across all six methods.
+- Smooth global Fourier labels (`"simple-fourier"`, `"fourier"`) eliminate derivative jumps in $a(\varphi)$, at the cost of a nonzero departure from exact omnigenity across the period rather than confining the analytic departure to a buffer of width $\delta$.
+- Spectral convergence of the full solution also depends on the axis itself: on the strongly shaped one-period Jorge et al. (2022) axis in `float64` (`JAX_ENABLE_X64=true`), rapid variation of torsion and $d/\kappa$ near the curvature zero limits the upper-half **cylindrical-$\phi$** `rfft(sigma)` RMS tail normalized by its peak mode ($\approx 3.2\times 10^{-6}$ to $4.1\times 10^{-6}$) and `grad_B_axis` relative trace ($\approx 4.8\times 10^{-3}$ to $6.3\times 10^{-3}$) at `nphi = 301` across all six configurations.
 
 ---
 
