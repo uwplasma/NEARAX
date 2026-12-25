@@ -7,6 +7,7 @@ import pytest
 
 from nearax.solvers import (
     RootSolveOptions,
+    _linear_columns_converged,
     dense_newton_root,
     implicit_dense_linear_solve,
     implicit_dense_root,
@@ -216,6 +217,173 @@ def test_solver_option_and_shape_guards():
     ):
         with pytest.raises(ValueError, match=message):
             implicit_dense_linear_solve(jnp.eye(2), jnp.ones(2), **kwargs)
+
+
+def test_roundoff_scaled_linear_convergence_and_bad_solve_rejection():
+    """Roundoff floor accepts operator-scaled rounding error while rejecting bad solves."""
+
+    # Well-conditioned system where ||A||_inf * ||x||_inf >> ||b||_inf: a tiny residual at
+    # the matrix-vector roundoff level exceeds 1e-11 * ||b||_inf but is far below the floor.
+    n = 200
+    a_well = jnp.eye(n).at[0, 0].set(1.0e5).at[0, 1].set(-1.0e5)
+    rhs = jnp.zeros(n).at[1].set(1.0)
+    sol_exact = jnp.linalg.solve(a_well, rhs)
+    # Construct a solution with operator-scale roundoff residual (2e-16 * ||A|| ||x|| = 4e-11)
+    # that exceeds 1e-11 * ||b||_inf while staying below both the roundoff floor and 10*tol cap.
+    r_roundoff = 2.0e-16 * jnp.max(jnp.sum(jnp.abs(a_well), axis=1)) * jnp.max(jnp.abs(sol_exact))
+    rhs_norm = jnp.max(jnp.abs(rhs))
+    assert float(r_roundoff / rhs_norm) > 1e-11
+    assert bool(
+        _linear_columns_converged(
+            a_well,
+            sol_exact,
+            rhs,
+            r_roundoff,
+            rhs_norm,
+            residual_tolerance=1e-11,
+            well_conditioned=jnp.asarray(True),
+        )
+    )
+    # A genuinely bad residual (above the roundoff floor) must still fail.
+    r_bad = jnp.asarray(1.0e-6)
+    assert not bool(
+        _linear_columns_converged(
+            a_well,
+            sol_exact,
+            rhs,
+            r_bad,
+            rhs_norm,
+            residual_tolerance=1e-11,
+            well_conditioned=jnp.asarray(True),
+        )
+    )
+    # Multi-column RHS: one column at roundoff floor and one genuinely bad column must fail.
+    assert not bool(
+        _linear_columns_converged(
+            a_well,
+            jnp.stack([sol_exact, sol_exact], axis=-1),
+            jnp.stack([rhs, rhs], axis=-1),
+            jnp.asarray([r_roundoff, r_bad]),
+            jnp.asarray([rhs_norm, rhs_norm]),
+            residual_tolerance=1e-11,
+            well_conditioned=jnp.asarray(True),
+        )
+    )
+    # Float64 relative cap (10 * residual_tolerance): even when
+    # n * eps * ||A|| ||x|| >> 10 * residual_tolerance * ||b||, a residual just below
+    # the cap passes and a column just above the cap is rejected.
+    a_huge = jnp.eye(n).at[0, 0].set(1.0e10).at[0, 1].set(-1.0e10)
+    sol_huge = jnp.linalg.solve(a_huge, rhs)
+    raw_huge = (
+        max(4.0, float(n))
+        * jnp.finfo(a_huge.dtype).eps
+        * (jnp.max(jnp.sum(jnp.abs(a_huge), axis=1)) * jnp.max(jnp.abs(sol_huge)) + rhs_norm)
+    )
+    assert float(raw_huge / rhs_norm) > 1.0e-4  # uncapped formula would exceed 1e-4
+    tol = 1e-11
+    cap = 10.0 * tol
+    assert bool(
+        _linear_columns_converged(
+            a_huge,
+            sol_huge,
+            rhs,
+            jnp.asarray(0.99 * cap) * rhs_norm,
+            rhs_norm,
+            residual_tolerance=tol,
+            well_conditioned=jnp.asarray(True),
+        )
+    )
+    assert not bool(
+        _linear_columns_converged(
+            a_huge,
+            sol_huge,
+            rhs,
+            jnp.asarray(1.01 * cap) * rhs_norm,
+            rhs_norm,
+            residual_tolerance=tol,
+            well_conditioned=jnp.asarray(True),
+        )
+    )
+    assert not bool(
+        _linear_columns_converged(
+            a_huge,
+            jnp.stack([sol_huge, sol_huge], axis=-1),
+            jnp.stack([rhs, rhs], axis=-1),
+            jnp.asarray([0.99 * cap, 1.01 * cap]) * rhs_norm,
+            jnp.asarray([rhs_norm, rhs_norm]),
+            residual_tolerance=tol,
+            well_conditioned=jnp.asarray(True),
+        )
+    )
+    # Respects tighter user tolerance (e.g. 1e-13 caps extra allowance at 1e-12).
+    assert not bool(
+        _linear_columns_converged(
+            a_huge,
+            sol_huge,
+            rhs,
+            jnp.asarray(1.01e-12) * rhs_norm,
+            rhs_norm,
+            residual_tolerance=1e-13,
+            well_conditioned=jnp.asarray(True),
+        )
+    )
+    # Explicit float32 arrays under x64 must keep the base relative test and close the
+    # tangent gate on large misses even when condition_estimate < condition_limit (1e12).
+    a_f32 = jnp.asarray([[1.0, 1.0], [1.0, 1.0 + 2.0**-23]], dtype=jnp.float32)
+    b_f32 = jnp.asarray([0.1, 0.0], dtype=jnp.float32)
+    _, f32_report = implicit_dense_linear_solve(a_f32, b_f32)
+    assert bool(f32_report.well_conditioned)
+    assert float(f32_report.relative_residual_norm) > 0.1
+    assert not bool(f32_report.converged)
+
+    def f32_solve(scale):
+        mat = jnp.asarray([[1.0, 1.0], [1.0, 1.0 + scale * jnp.float32(2.0**-23)]], jnp.float32)
+        return implicit_dense_linear_solve(mat, b_f32)[0]
+
+    assert np.isnan(jax.grad(lambda s: jnp.sum(f32_solve(s)))(jnp.float32(1.0)))
+    assert np.all(np.isnan(jax.jvp(f32_solve, (jnp.float32(1.0),), (jnp.float32(1.0),))[1]))
+    # Explicit zero tolerance must never invoke the roundoff floor.
+    assert not bool(
+        _linear_columns_converged(
+            a_well,
+            sol_exact,
+            rhs,
+            jnp.asarray(1.0e-16),
+            rhs_norm,
+            residual_tolerance=0.0,
+            well_conditioned=jnp.asarray(True),
+        )
+    )
+    # An ill-conditioned solve must not invoke the roundoff floor.
+    assert not bool(
+        _linear_columns_converged(
+            a_well,
+            sol_exact,
+            rhs,
+            r_roundoff,
+            rhs_norm,
+            residual_tolerance=1e-11,
+            well_conditioned=jnp.asarray(False),
+        )
+    )
+
+    # End-to-end: ill-conditioned linear solve with residual_tolerance=1e-8 still fails
+    # convergence and poisons both forward-mode JVP and reverse-mode grad with NaN.
+    def bad_solve(scale):
+        matrix = jnp.asarray([[1.0, 1.0], [1.0, 1.0 + 1e-12 * scale]])
+        return implicit_dense_linear_solve(
+            matrix, jnp.asarray([1e-6, 0.0]), residual_tolerance=1e-8
+        )[0]
+
+    _, bad_report = implicit_dense_linear_solve(
+        jnp.asarray([[1.0, 1.0], [1.0, 1.0 + 1e-12]]),
+        jnp.asarray([1e-6, 0.0]),
+        residual_tolerance=1e-8,
+    )
+    assert not bool(bad_report.converged)
+    assert not bool(bad_report.well_conditioned)
+    assert np.isnan(jax.grad(lambda s: jnp.sum(bad_solve(s)))(1.0))
+    assert np.all(np.isnan(jax.jvp(bad_solve, (1.0,), (1.0,))[1]))
 
 
 def test_import_nearax_loads_solvax_guards():

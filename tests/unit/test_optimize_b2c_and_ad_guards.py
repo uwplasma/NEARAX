@@ -456,3 +456,44 @@ def test_ad_safe_helpers_preserve_nan_and_negative_inputs():
     assert np.isnan(mean_e)
     assert np.isnan(e_arr[0])
     assert np.isnan(grad_e[0])
+
+
+def test_optimize_B2c_nphi_241_half_period_converges_with_matching_gradients():
+    """High-resolution half-period-shifted QS case stays converged with AD/FD parity."""
+
+    rc = np.array([1.0, 0.144685, -0.005539, -0.006364])
+    zs = np.array([0.0, 0.106157, -0.063664, -0.004317])
+    signs = (-1) ** np.arange(len(rc))
+    rc_hp, zs_hp = rc * signs, zs * signs
+
+    sol = nax.Qsc(rc=rc_hp, zs=zs_hp, nfp=2, etabar=-2.044, nphi=241, order="r2")
+    opt = nax.optimize_B2c(sol)
+    report = opt.solution.linear_report
+    assert bool(report.converged)
+    assert bool(report.well_conditioned)
+
+    direct = solve_second_order(
+        replace(
+            sol,
+            inputs=replace(sol.inputs, B2c=opt.B2c_optimal),
+            second_order=None,
+            mercier=None,
+            field_jet=None,
+            singularity=None,
+            third_order=None,
+        )
+    )
+    np.testing.assert_allclose(opt.solution.X20, direct.X20, rtol=1e-11, atol=1e-10)
+
+    def objective(etabar):
+        s = nax.Qsc(rc=rc_hp, zs=zs_hp, nfp=2, etabar=etabar, nphi=241, order="r2")
+        return jnp.sum(nax.optimize_B2c(s).solution.X20)
+
+    eta0 = -2.044
+    step = 1e-6
+    rev = float(jax.grad(objective)(eta0))
+    fwd = float(jax.jvp(objective, (eta0,), (1.0,))[1])
+    fd = (float(objective(eta0 + step)) - float(objective(eta0 - step))) / (2 * step)
+    assert np.isfinite(rev) and np.isfinite(fwd)
+    np.testing.assert_allclose(rev, fwd, rtol=1e-8)
+    np.testing.assert_allclose(rev, fd, rtol=1e-4)

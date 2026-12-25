@@ -97,8 +97,9 @@ primal solve, the transposed solve of reverse mode, and a Hager-Higham estimate 
 implicit rules, so derivatives differentiate $Au = b$, not the factorization. The
 {class}`~nearax.LinearSolveReport` records the absolute and relative residual, the
 condition estimate (and the exact one only with `diagnostics=True`), and three flags:
-`finite`, `converged` (relative residual $\le 10^{-11}$) and `well_conditioned` (estimate
-$\le 10^{12}$). Derivatives are NaN when `converged` is false. The system becomes
+`finite`, `converged` (each column's relative residual $\le 10^{-11}$, or in 64-bit
+arithmetic when `well_conditioned` holds, within the operator-scaled roundoff allowance
+capped at $10\times$ the base tolerance) and `well_conditioned` (estimate $\le 10^{12}$). Derivatives are NaN when `converged` is false. The system becomes
 ill-conditioned as $\iota_N\to 0$; check the report rather than expecting a warning from
 compiled code. Section 5.1 gives a condition estimate of {{ ls51_linear_condition }}.
 

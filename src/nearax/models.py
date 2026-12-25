@@ -48,7 +48,11 @@ class LinearSolveReport:
 
     ``condition_estimate`` estimates the 1-norm condition number from the LU
     factors; ``condition_number`` is the exact 2-norm value, or ``None`` unless
-    requested (``solve(diagnostics=True)``).
+    requested (``solve(diagnostics=True)``). For well-conditioned 64-bit solves
+    with ``residual_tolerance > 0``, ``converged`` may be ``True`` with
+    ``relative_residual_norm`` above ``residual_tolerance`` (up to
+    ``10 * residual_tolerance``) when the operator-scaled roundoff allowance
+    applies; the report does not separately record which limit accepted the solve.
     """
 
     residual_norm: jax.Array
