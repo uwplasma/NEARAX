@@ -131,6 +131,19 @@ both cases use the same residual and Newton solve. The shape is the ellipse
 $X = \bar d$, $Y_s = s_Gs_\psi\bar B/(B_0\bar d)$, $Y_c = Y_s\sigma$ rotated by $\alpha$, so that
 $X_{1c}Y_{1s} - X_{1s}Y_{1c} = s_Gs_\psi\bar B/B_0$.
 
+The amplitude is the sum of
+
+$$
+d = \kappa\Big[\sum_m \bar d_m\cos(m n_\mathrm{fp}\varphi) + S(\varphi)\Big]
++ \sum_m d_m\sin(m n_\mathrm{fp}\varphi) + k_{SS}\,\frac{B_0'}{B_0},
+$$
+
+with $\bar d_m$ = `d_over_curvature`, $d_m$ = `d_svals`, $k_{SS}$ = `k_second_order_SS`, and $S$
+the even, periodic spline of degree seven through the values `d_over_curvature_spline`, which are
+equally spaced in $\varphi$ from the field maximum to the minimum. The sines and $B_0'$ vanish at
+both, as $d$ must where $\kappa$ does. The term in $k_{SS}$ is an empirical shape parameter,
+without a published derivation known to us.
+
 Omnigenity asks for $a = y \equiv \varphi - \pi/n_\mathrm{fp}$, which is not periodic. With
 $x = n_\mathrm{fp}\,y/\pi$, the ways of closing it are
 
@@ -148,8 +161,8 @@ $x = n_\mathrm{fp}\,y/\pi$, the ways of closing it are
 * `omn_method="non-zone-fourier"`: the first five sine modes of the non-zone label. It is not
   omnigenous at the minimum, where $a' = 1.02$, 1.06, 1.13 and 1.29 for $k = 1$, 2, 3 and 5
   instead of 1; `"simple-fourier"` has $a' = 1$;
-* `omn_method="fourier"`: $a = \sum_m$ `label_svals[m]` $\sin(m n_\mathrm{fp}y)$, with modes that can
-  be optimized.
+* `omn_method="fourier"`: $a = \sum_m$ `label_svals[m]` $\sin(m n_\mathrm{fp}y)$, with required
+  `label_svals` modes that can be optimized (`label_svals` is rejected for the other methods).
 
 The grid is shifted off the curvature zeros, so $\sigma(0) = \sigma_0$ is imposed on the
 trigonometric interpolant. The Fourier labels are smooth. The others have a jump in a high

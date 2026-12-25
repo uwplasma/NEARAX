@@ -8,6 +8,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from scipy.interpolate import make_interp_spline
 
 import nearax as nax
 from nearax.plotting import surface_field_strength
@@ -37,6 +38,83 @@ def test_plunk_landreman_helander_2019_transform():
     solution = nax.Qic(**BUFFER)
     np.testing.assert_allclose(solution.iota, 0.716646377954308, rtol=1e-12)
     assert solution.helicity == -1
+
+
+def test_amplitude_inputs_match_their_definitions():
+    """d/curvature as a cosine series and as a spline, and the term in B0'/B0."""
+
+    base = NON_ZONE | {"nphi": 61, "d_svals": [0.0]}
+    s = nax.Qic(**base | {"d_over_curvature": [0.5, 0.06, -0.02], "k_second_order_SS": 0.03})
+    slope = jnp.sin(s.varphi) * -NON_ZONE["B0_vals"][1]
+    expected = 0.5 + 0.06 * jnp.cos(s.varphi) - 0.02 * jnp.cos(2 * s.varphi)
+    expected += 0.03 * slope / (s.B0 * s.curvature)
+    np.testing.assert_allclose(s.d_bar, expected, rtol=1e-12)
+
+    for values in ([0.5, 0.6], [0.5, 0.52, 0.45, 0.6, 0.55]):
+        s = nax.Qic(**base | {"d_over_curvature": 0.0, "d_over_curvature_spline": values})
+        knots = np.linspace(0, 2 * np.pi, 2 * len(values) - 1)
+        spline = make_interp_spline(knots, values + values[-2::-1], k=7, bc_type="periodic")
+        np.testing.assert_allclose(s.d_bar, spline(s.varphi), rtol=1e-11)
+
+    # Multi-period (nfp = 2) scaling for cosine modes, spline knots, and B0'/B0.
+    s2 = nax.Qic(
+        **WELLS
+        | {
+            "nphi": 61,
+            "B0_vals": [1.0, 0.1, 0.02],
+            "d_over_curvature": [0.5, 0.04],
+            "d_over_curvature_spline": [0.02, -0.01, 0.03],
+            "k_second_order_SS": 0.02,
+        }
+    )
+    knots2 = np.linspace(0, np.pi, 5)
+    vals2 = [0.02, -0.01, 0.03]
+    spline2 = make_interp_spline(knots2, vals2 + vals2[-2::-1], k=7, bc_type="periodic")
+    slope2 = -2 * 0.1 * jnp.sin(2 * s2.varphi) - 4 * 0.02 * jnp.sin(4 * s2.varphi)
+    expected2 = 0.5 + 0.04 * jnp.cos(2 * s2.varphi) + spline2(s2.varphi)
+    expected2 = expected2 + 0.02 * slope2 / (s2.B0 * s2.curvature)
+    np.testing.assert_allclose(s2.d_bar, expected2, rtol=1e-11)
+
+    scalar = nax.Qic(**base)
+    constant = [NON_ZONE["d_over_curvature"]] * 4
+    spline = nax.Qic(**base | {"d_over_curvature": 0.0, "d_over_curvature_spline": constant})
+    np.testing.assert_allclose(spline.iota, scalar.iota, rtol=1e-11)
+
+
+def test_amplitude_inputs_have_derivatives():
+    """The transform follows the spline values, the series and the B0' term."""
+
+    def transform(x):
+        return nax.Qic(
+            **BUFFER | {"nphi": 61},
+            d_over_curvature=x[:2],
+            d_over_curvature_spline=x[2:5],
+            k_second_order_SS=x[5],
+        ).iota
+
+    x = jnp.asarray([0.02, 0.01, 0.03, 0.05, 0.04, 0.02])
+    step = 1e-5
+    difference = [
+        (transform(x + step * e) - transform(x - step * e)) / (2 * step) for e in jnp.eye(6)
+    ]
+    assert np.abs(difference).min() > 1e-3
+    np.testing.assert_allclose(jax.grad(transform)(x), difference, rtol=1e-6)
+
+    # Traced Python sequences (list and tuple) must also work under jit(grad(...)).
+    for wrap in (list, tuple):
+        fn = jax.jit(
+            lambda v, wrap=wrap: (
+                nax.Qic(
+                    **(BUFFER | {"nphi": 61, "d_svals": wrap([0.0, 1.08, v[2]])}),
+                    d_over_curvature=wrap([0.02, v[0]]),
+                    d_over_curvature_spline=wrap([0.03, v[1], 0.04]),
+                    k_second_order_SS=v[3],
+                ).iota
+            )
+        )
+        v0 = jnp.asarray([0.01, 0.05, 0.26, 0.02])
+        fd = [(fn(v0 + step * e) - fn(v0 - step * e)) / (2 * step) for e in jnp.eye(4)]
+        np.testing.assert_allclose(jax.jit(jax.grad(fn))(v0), fd, rtol=1e-6)
 
 
 @CASES
@@ -256,7 +334,7 @@ def test_label_modes_are_inputs_with_derivatives():
 
 
 def test_qi_inputs_legacy_positional_constructor_defaults():
-    """Old positional QiInputs calls without label_svals/p_buffer keep working."""
+    """Old positional QiInputs calls without newer trailing fields keep working."""
 
     axis = nax.Qic(**WELLS, nphi=61).inputs.axis
     inputs = nax.QiInputs(
@@ -275,6 +353,8 @@ def test_qi_inputs_legacy_positional_constructor_defaults():
     )
     np.testing.assert_array_equal(inputs.label_svals, jnp.zeros(1))
     assert inputs.p_buffer == 2
+    assert inputs.d_over_curvature_spline.shape == (0,)
+    np.testing.assert_array_equal(inputs.k_second_order_SS, jnp.asarray(0.0))
 
 
 def _iota(x, case):
@@ -336,7 +416,16 @@ def test_inputs_and_unsupported_outputs_are_rejected():
         ({"omn_method": "none"}, "omn_method"),
         ({"k_buffer": 0}, "k_buffer"),
         ({"omn_method": "non-zone-smoother", "p_buffer": 1}, "must differ"),
+        ({"omn_method": "fourier"}, "label_svals is required"),
+        ({"omn_method": "buffer", "label_svals": [0.0, 0.5]}, "only used when"),
         ({"omn_method": "fourier", "label_svals": 0.5}, "label_svals"),
+        ({"d_over_curvature": [[0.5]]}, "d_over_curvature must"),
+        ({"d_over_curvature": []}, "d_over_curvature must"),
+        ({"d_over_curvature_spline": [0.5]}, "at least two"),
+        ({"d_over_curvature_spline": 0.5}, "at least two"),
+        ({"d_svals": 0.5}, "d_svals must"),
+        ({"k_second_order_SS": np.ones(151)}, "k_second_order_SS must be a scalar"),
+        ({"delta": [0.2]}, "delta must be a scalar"),
         ({"nphi": 60}, "odd nphi"),
         ({"inflection_modes": (1, 2)}, "even and odd"),
     ):

@@ -179,6 +179,8 @@ class QiInputs:
     spsi: int = field(metadata={"static": True})
     label_svals: jax.Array = field(default_factory=lambda: jnp.zeros(1))
     p_buffer: int = field(default=2, metadata={"static": True})
+    d_over_curvature_spline: jax.Array = field(default_factory=lambda: jnp.zeros(0))
+    k_second_order_SS: jax.Array = field(default_factory=lambda: jnp.asarray(0.0))
     order: ClassVar[int] = 1
     p2: ClassVar[float] = 0.0
     B2s: ClassVar[float] = 0.0
