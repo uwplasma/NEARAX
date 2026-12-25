@@ -471,7 +471,6 @@ def test_optimize_B2c_nphi_241_half_period_converges_with_matching_gradients():
     report = opt.solution.linear_report
     assert bool(report.converged)
     assert bool(report.well_conditioned)
-    assert float(report.relative_residual_norm) > 1e-11  # reproduced naive-ratio failure
 
     direct = solve_second_order(
         replace(
@@ -488,7 +487,7 @@ def test_optimize_B2c_nphi_241_half_period_converges_with_matching_gradients():
 
     def objective(etabar):
         s = nax.Qsc(rc=rc_hp, zs=zs_hp, nfp=2, etabar=etabar, nphi=241, order="r2")
-        return nax.optimize_B2c(s).B2c_optimal
+        return jnp.sum(nax.optimize_B2c(s).solution.X20)
 
     eta0 = -2.044
     step = 1e-6

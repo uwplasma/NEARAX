@@ -38,12 +38,15 @@ this instead of documenting it:
 * **sigma solve**: tangents and cotangents of the root are multiplied by NaN unless
   `root_report.converged` is true and the Jacobian condition estimate is finite;
 * **second-order solve**: the same, unless `linear_report.converged` (finite solution,
-  relative residual $\le 10^{-11}$).
+  each column's relative residual $\le 10^{-11}$ or, for well-conditioned 64-bit solves,
+  within the operator-scaled roundoff allowance capped at $10\times$ the base tolerance).
 
 A failed solve therefore gives NaN gradients, never a plausible wrong one. With
 `RootSolveOptions(max_steps=1)` the section 5.1 axis gives `converged` {{ truncated_converged }}
-and $d\iota/d\bar\eta$ = {{ truncated_tangent }}. `well_conditioned` is reported but does
-not gate derivatives; a large condition estimate means a large, but correct, derivative.
+and $d\iota/d\bar\eta$ = {{ truncated_tangent }}. `well_conditioned` does not directly gate
+derivatives when the base relative tolerance is met (a large condition estimate then means
+a large, but valid, derivative), though it is required to enable the extra 64-bit roundoff
+allowance.
 
 Some outputs are not smooth everywhere:
 
