@@ -172,13 +172,13 @@ class QiInputs:
     delta: jax.Array
     sigma0: jax.Array
     I2: jax.Array
-    label_svals: jax.Array  # sine modes of a Fourier label about the field minimum
     omn_method: str = field(metadata={"static": True})
     k_buffer: int = field(metadata={"static": True})
-    p_buffer: int = field(metadata={"static": True})
     nphi: int = field(metadata={"static": True})
     sG: int = field(metadata={"static": True})
     spsi: int = field(metadata={"static": True})
+    label_svals: jax.Array = field(default_factory=lambda: jnp.zeros(1))
+    p_buffer: int = field(default=2, metadata={"static": True})
     order: ClassVar[int] = 1
     p2: ClassVar[float] = 0.0
     B2s: ClassVar[float] = 0.0

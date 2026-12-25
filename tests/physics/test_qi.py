@@ -247,6 +247,35 @@ def test_label_modes_are_inputs_with_derivatives():
     difference = (function(modes + step * v) - function(modes - step * v)) / (2 * step)
     np.testing.assert_allclose(jax.grad(function)(modes) @ v, difference, rtol=1e-7)
 
+    # Traced Python sequences (list and tuple) must also work under jit(grad(...)).
+    for wrap in (lambda x: [0.0, x], lambda x: (0.0, x)):
+        scalar_fn = jax.jit(lambda x, wrap=wrap: nax.Qic(**case, label_svals=wrap(x)).iota)
+        x0 = 0.5
+        fd = (scalar_fn(x0 + step) - scalar_fn(x0 - step)) / (2 * step)
+        np.testing.assert_allclose(jax.jit(jax.grad(scalar_fn))(x0), fd, rtol=1e-7)
+
+
+def test_qi_inputs_legacy_positional_constructor_defaults():
+    """Old positional QiInputs calls without label_svals/p_buffer keep working."""
+
+    axis = nax.Qic(**WELLS, nphi=61).inputs.axis
+    inputs = nax.QiInputs(
+        axis,
+        jnp.asarray(WELLS["B0_vals"], dtype=float),
+        jnp.zeros(1),
+        jnp.asarray(WELLS["d_over_curvature"], dtype=float),
+        jnp.asarray(0.2 * jnp.pi / WELLS["nfp"]),
+        jnp.asarray(0.0),
+        jnp.asarray(0.0),
+        "non-zone",
+        1,
+        61,
+        1,
+        1,
+    )
+    np.testing.assert_array_equal(inputs.label_svals, jnp.zeros(1))
+    assert inputs.p_buffer == 2
+
 
 def _iota(x, case):
     names = dict(rc=x[:7], zs=x[7:20], B0_vals=x[20:22], d_svals=x[22:26])

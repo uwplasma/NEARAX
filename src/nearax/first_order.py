@@ -565,7 +565,8 @@ def Qic(
     ``ValueError``; under a JAX transformation ``iota``, ``sigma`` and their derivatives are NaN.
     """
 
-    if np.ndim(label_svals) != 1:
+    label_svals_arr = jnp.asarray(label_svals, dtype=float)
+    if label_svals_arr.ndim != 1:
         raise ValueError("label_svals must be a one-dimensional array of sine modes.")
     inputs = QiInputs(
         axis=_qi_axis(
@@ -577,12 +578,12 @@ def Qic(
                 B0_vals=B0_vals,
                 d_svals=d_svals,
                 d_over_curvature=d_over_curvature,
-                label_svals=label_svals,
                 delta=0.2 * jnp.pi / nfp if delta is None else delta,
                 sigma0=sigma0,
                 I2=I2,
             ).items()
         },
+        label_svals=label_svals_arr,
         omn_method=omn_method,
         k_buffer=k_buffer,
         p_buffer=p_buffer,
