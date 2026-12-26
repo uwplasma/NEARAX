@@ -87,6 +87,12 @@ agrees with the first-order one up to $O(r^2)$ {cite}`plunk2019direct`. Seeing t
 residuals near $10^{-16}$, the default of {class}`~nearax.VmecInputParameters`: for the case
 of example 16 at $r = 0.025$ m, $10^{-12}$ gives half the converged difference in $\iota$.
 
+For one case with two field periods at $r = 0.04$, $0.028$ and $0.02$ m, the differences from
+VMEX on the axis fall as $r^{1.9}$: from 1.5 % to 0.4 % in $\iota$ and from 0.013 T to 0.0034 T
+(rms) in $|B|$, whose mean is close to 1 T. With the resolution errors the fitted order lies
+between 1.6 and 2.2 for $\iota$ and between 1.8 and 2.0 for $|B|$. This comparison covers the
+axis only; $|B|$ away from it is not compared.
+
 These boundaries need more toroidal modes than quasisymmetric ones, and the default `ntor = 14`
 is too low for the non-zone label. For one field period at $r = 0.02$ m:
 

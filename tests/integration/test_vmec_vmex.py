@@ -209,6 +209,50 @@ def test_vmex_quasihelical_residual_selects_the_default_helicity():
 @pytest.mark.integration
 @pytest.mark.slow
 @pytest.mark.skipif(not RUN_VMEX, reason="Set NEARAX_RUN_VMEX=1 for live VMEX tests.")
+def test_vmex_quasi_isodynamic_axis_values_converge_as_r_squared(tmp_path):
+    """Live VMEX, QI: halving r divides the axis errors of iota and |B| by about four."""
+
+    vmex = pytest.importorskip("vmex")
+    solution = nax.Qic(
+        rc=[1.0, 0.0, 0.05],
+        zs=[0.0, 0.0, -0.2],
+        nfp=2,
+        B0_vals=[1.0, 0.1],
+        d_over_curvature=0.5,
+        omn_method="buffer",
+        delta=0.3,
+        nphi=201,
+    )
+    controls = {"ns_array": (16,), "ftol_array": (1e-16,), "niter_array": (30000,)}
+    # B0 is almost entirely in these harmonics; at higher n the error has a visible r^4 part.
+    n = np.arange(6)
+    B0 = np.cos(2 * np.outer(n, solution.phi)) @ solution.B0 * np.where(n == 0, 1, 2) / 201
+    errors = []
+    for name, r in (("large", 0.04), ("small", 0.02)):
+        path = tmp_path / f"input.{name}"
+        nax.to_vmec(
+            solution, path, r=r, ntheta=32, mpol=6, ntor=24, ntor_max=24, parameters=controls
+        )
+        deck = vmex.VmecInput.from_file(path)
+        result = vmex.solve_multigrid(deck, raise_on_max_iterations=True)
+        assert result.converged
+        wout = vmex.wout_from_result(deck, result)
+        # Extrapolate from the first two half-grid surfaces to the axis.
+        axis = (np.asarray(wout.xm_nyq) == 0) & (np.asarray(wout.xn_nyq) <= 2 * n[-1])
+        B = 1.5 * np.asarray(wout.bmnc)[1, axis] - 0.5 * np.asarray(wout.bmnc)[2, axis]
+        iota = -solution.sG * solution.spsi * np.asarray(wout.iotaf)[0]
+        errors.append((iota - solution.iota, B - B0))
+
+    for large, small, limit in zip(*errors, (5e-3 * abs(solution.iota), 4e-3), strict=True):
+        size = np.linalg.norm(small)
+        assert size < limit
+        # Zero for errors proportional to r^2, 2 for errors proportional to r, 3 for an offset.
+        assert np.linalg.norm(4 * small - large) < 0.5 * size
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+@pytest.mark.skipif(not RUN_VMEX, reason="Set NEARAX_RUN_VMEX=1 for live VMEX tests.")
 def test_vmex_finite_beta_profiles():
     """Live VMEX, finite beta: positive thermal energy and nonzero pressure-scale adjoint."""
 
