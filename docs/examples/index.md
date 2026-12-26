@@ -21,6 +21,7 @@ Each page runs one script from `examples/`. The figures are produced by
 | {doc}`14_vmex_radial_profiles` | VMEX radial profiles |
 | {doc}`15_surface_coloring` | Surface colouring by \|B\| and by an error field |
 | {doc}`16_first_order_qi` | First-order quasi-isodynamic field |
+| {doc}`17_qi_smoothness_comparison` | Smoothness of six quasi-isodynamic parameterizations |
 
 ```{toctree}
 :hidden:
@@ -41,4 +42,5 @@ Each page runs one script from `examples/`. The figures are produced by
 14_vmex_radial_profiles
 15_surface_coloring
 16_first_order_qi
+17_qi_smoothness_comparison
 ```
