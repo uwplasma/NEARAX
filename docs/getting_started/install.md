@@ -1,10 +1,11 @@
 # Installation
 
 NEARAX needs Python 3.10 or newer. Python 3.11 and newer need JAX 0.8.2 or newer; Python 3.10
-needs JAX 0.4.38 or newer and gets 0.6.2. JAX 0.5.0 to 0.8.1 has a CPU bug
+needs JAX 0.6.2, the last version for it. Older versions are excluded because JAX 0.4.38 gives wrong
+jitted derivatives of the VMEC boundary. JAX 0.5.0 to 0.8.1 has a CPU bug
 ([jax-ml/jax#33479](https://github.com/jax-ml/jax/issues/33479)): inside `jax.jit`, picking entries
-along a later axis of a constant array can give wrong values. NEARAX's results are not affected in
-our tests, but your own code can be, so prefer Python 3.11 or newer.
+along a later axis of a constant array can give wrong values. The test suite passes on 0.6.2, but
+your own code can be affected, so prefer Python 3.11 or newer.
 
 ```bash
 python -m pip install "nearax @ git+https://github.com/uwplasma/NEARAX"          # core

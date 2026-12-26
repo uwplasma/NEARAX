@@ -16,6 +16,7 @@ import jax.numpy as jnp
 from nearax.geometry import cylindrical_vector_to_cartesian
 from nearax.models import FieldJet, MercierDiagnostics, NearAxisSolution, SingularityDiagnostics
 from nearax.second_order import MU0, _safe_sqrt, _solve_affine_B20_pair
+from nearax.solvers import _largest
 
 
 def _safe_complex_abs(value: jax.Array) -> jax.Array:
@@ -219,7 +220,7 @@ def total_field_jet(solution: NearAxisSolution) -> FieldJet:
         coordinate_hessian=coordinate_hessian,
         minimum_absolute_coordinate_jacobian=jnp.min(jnp.abs(coordinate_determinant)),
         maximum_field_error=jnp.max(jnp.abs(field - solution.B_axis)),
-        maximum_gradient_error=jnp.max(jnp.abs(gradient - solution.grad_B_axis)),
+        maximum_gradient_error=_largest(jnp.abs(gradient - solution.grad_B_axis)),
         maximum_divergence=jnp.max(jnp.abs(divergence)),
         maximum_derivative_asymmetry=jnp.max(jnp.abs(hessian - jnp.swapaxes(hessian, 2, 3))),
         maximum_divergence_gradient=jnp.max(jnp.abs(divergence_gradient)),
