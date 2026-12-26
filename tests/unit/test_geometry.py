@@ -152,7 +152,7 @@ def test_qi_grid_and_map_validity():
     for n, shift in [(60, 1 / 3), (61, 0), (61, 0.5)]:
         with pytest.raises(ValueError, match="odd nphi"):
             _axis_geometry(axis, n, phi_shift=shift, qi_field=jnp.ones_like)
-    for a in (-1.0, 0.95):
+    for a in (-1.0, 0.995):  # negative field; iteration that does not converge
         g = _axis_geometry(
             axis, 61, qi_field=lambda x, a=a: a + jnp.cos(x) if a < 0 else 1 + a * jnp.cos(x)
         )
