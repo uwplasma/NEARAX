@@ -14,6 +14,7 @@ import jax.numpy as jnp
 
 from nearax.models import NearAxisSolution, ThirdOrderData
 from nearax.second_order import MU0
+from nearax.solvers import _largest
 from nearax.spectral import _untwist
 
 
@@ -164,8 +165,8 @@ def solve_third_order(solution: NearAxisSolution) -> NearAxisSolution:
         flux_constraint_coefficient=coefficient,
         B0_order_a_squared_to_cancel=B0_correction,
         # The two checks pyQSC warns on: both vanish only as the second-order solve resolves.
-        flux_constraint_residual=jnp.max(jnp.abs(coefficient + Q / (2 * sign_product))),
-        consistency_error=jnp.max(jnp.abs(coefficient - B0_correction / (2 * inputs.B0))),
+        flux_constraint_residual=_largest(jnp.abs(coefficient + Q / (2 * sign_product))),
+        consistency_error=_largest(jnp.abs(coefficient - B0_correction / (2 * inputs.B0))),
         X3s1=X3s1,
         X3c1=X3c1,
         Y3s1=Y3s1,

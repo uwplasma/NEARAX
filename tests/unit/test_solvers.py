@@ -5,8 +5,10 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+import nearax as nax
 from nearax.solvers import (
     RootSolveOptions,
+    _largest,
     _linear_columns_converged,
     dense_newton_root,
     implicit_dense_linear_solve,
@@ -396,3 +398,62 @@ def test_import_nearax_loads_solvax_guards():
         check=True,
         timeout=60,
     )
+
+
+@pytest.mark.parametrize("wrap", [lambda f: f, jax.jit])
+def test_largest_entry_derivative(wrap):
+    def both(function, values, tangent):
+        forward = wrap(lambda v, t: jax.jvp(function, (v,), (t,)))(values, tangent)
+        return *forward, wrap(jax.grad(function))(values)
+
+    tangent = jnp.array([1.0, 2.0, 4.0, 8.0])
+    # Unique maximum, two tied entries, all tied (with a signed zero): the mean over the ties.
+    for values, weights in (
+        ([0.0, 3.0, 1.0, 2.0], [0, 1, 0, 0]),
+        ([3.0, 1.0, 3.0, 2.0], [0.5, 0, 0.5, 0]),
+        ([0.0, -0.0, 0.0, 0.0], [0.25, 0.25, 0.25, 0.25]),
+    ):
+        value, forward, reverse = both(_largest, jnp.array(values), tangent)
+        assert value == max(values)
+        np.testing.assert_allclose(forward, np.dot(weights, tangent), rtol=1e-15)
+        np.testing.assert_allclose(reverse, weights, rtol=1e-15)
+    # A zero residual follows JAX's rule for abs at zero; a NaN tangent elsewhere does not matter.
+    expected = jax.jvp(lambda v: jnp.mean(jnp.abs(v)), (jnp.zeros(4),), (tangent,))[1]
+    assert both(lambda v: _largest(jnp.abs(v)), jnp.zeros(4), tangent)[1] == expected
+    assert both(_largest, jnp.array([0.0, 3.0, 1.0, 2.0]), tangent.at[0].set(jnp.nan))[1] == 2
+    # An array of two axes under vmap.
+    batch = jnp.array([[[1.0, 5.0], [2.0, 3.0]], [[1.0, 5.0], [7.0, 3.0]]])
+    expected = [[[0, 1], [0, 0]], [[0, 0], [1, 0]]]
+    np.testing.assert_array_equal(wrap(jax.vmap(jax.grad(_largest)))(batch), expected)
+    # Second derivative of max(v**3).
+    np.testing.assert_allclose(
+        wrap(jax.hessian(lambda v: _largest(v**3)))(jnp.array([1.0, 2.0])), [[0, 0], [0, 12]]
+    )
+
+
+@pytest.mark.parametrize(
+    "point", [(0.616, -0.00111, -12600.0, 0.171, 0.143), (0.568, -0.00216, -9890.0, 0.168, 0.171)]
+)
+def test_third_order_residual_derivatives(point):
+    def residual(x):
+        etabar, B2c, p2, rc, zs = x
+        return nax.Qsc(
+            rc=jnp.array([1, rc, 0.0102]),
+            zs=jnp.array([0, zs, 0.0111]),
+            nfp=2,
+            etabar=etabar,
+            B2c=B2c,
+            p2=p2,
+            I2=0.3,
+            nphi=31,
+            order="r3",
+        ).third_order.flux_constraint_residual
+
+    point = jnp.array(point)
+    tangent = jnp.array([0.64, -0.001, 5e3, 0.031, 0.0616])
+    value = jax.jit(residual)
+    difference = (value(point + 1e-5 * tangent) - value(point - 1e-5 * tangent)) / 2e-5
+    for wrap in (lambda f: f, jax.jit):
+        forward = wrap(lambda x: jax.jvp(residual, (x,), (tangent,))[1])(point)
+        reverse = wrap(jax.grad(residual))(point) @ tangent
+        np.testing.assert_allclose([forward, reverse], difference, rtol=1e-4)

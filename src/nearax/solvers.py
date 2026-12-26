@@ -45,6 +45,28 @@ class RootSolveOptions:
 DEFAULT_ROOT_OPTIONS = RootSolveOptions()
 
 
+@jax.custom_jvp
+def _largest(values: jax.Array) -> jax.Array:
+    """``jnp.max`` over all entries with a derivative that is safe under ``jax.jit``.
+
+    JAX averages the tangents of the entries equal to the maximum. XLA can compute the
+    entries twice with different rounding, so that none is equal and the derivative is
+    silently wrong. Sorting first makes the comparison and the count read the same
+    stored numbers. A NaN entry counts as the largest.
+    """
+    return jnp.max(values)
+
+
+@_largest.defjvp
+def _largest_jvp(primals, tangents):
+    (values,), (tangent,) = primals, tangents
+    flat = jax.lax.stop_gradient(jnp.ravel(values))
+    ordered, position = jax.lax.sort_key_val(flat, jnp.arange(flat.size))
+    tied = (ordered == ordered[-1]) | (jnp.arange(flat.size) == flat.size - 1)
+    total = jnp.sum(jnp.where(tied, jnp.ravel(tangent)[position], 0))
+    return _largest(values), total / jnp.sum(tied)
+
+
 def _infinity_norm(value: jax.Array) -> jax.Array:
     return jnp.max(jnp.abs(value))
 
@@ -245,7 +267,7 @@ def _gate_tangent_jvp(primals, tangents):
     valid = jax.lax.stop_gradient(jnp.asarray(valid, dtype=jnp.bool_))
     gate = lambda _operator, array: _gate_derivative_array(array, valid)  # noqa: E731
     solve = lambda t: jax.lax.custom_linear_solve(lambda x: x, t, gate, transpose_solve=gate)  # noqa: E731
-    # Inside cond an unused solve gets zero cotangents; JAX 0.4 fails without them.
+    # Inside cond an unused solve gets zero cotangents; JAX 0.6 fails without them.
     return value, jax.lax.cond(True, solve, lambda t: t, tangent)
 
 

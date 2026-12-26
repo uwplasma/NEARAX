@@ -16,6 +16,7 @@ from nearax.models import LinearSolveReport, NearAxisSolution, SecondOrderData
 from nearax.solvers import (
     _gate_tangent,
     _infinity_norm,
+    _largest,
     _linear_columns_converged,
     implicit_dense_linear_solve,
 )
@@ -322,7 +323,7 @@ def _finalize_second_order(
     B20_mean = jnp.sum(B20 * weights) / jnp.sum(weights)
     B20_anomaly = B20 - B20_mean
     B20_residual = _safe_sqrt(jnp.sum(B20_anomaly**2 * weights) / jnp.sum(weights)) / inputs.B0
-    B20_variation = jnp.max(B20) - jnp.min(B20)
+    B20_variation = _largest(B20) + _largest(-B20)
     N_helicity = -first_order.helicity * inputs.axis.nfp
 
     d_X1c_d_varphi = D @ X1c
