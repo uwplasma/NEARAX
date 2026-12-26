@@ -87,6 +87,9 @@ back to $\phi=0$ fixes its integration constant. The iteration stops when an upd
 changes the angle by less than 100 machine epsilons in radians. The angle and slope
 return NaN if any final field sample is nonpositive or 500 steps do not reach that.
 Derivatives come from the converged equation through SOLVAX, not from the steps.
+A converged angle can still have a grid error, which grows with the mirror ratio.
+The trace of `grad_B_axis`, zero without grid error, then rises relative to its largest
+entry. It does not show every error in $\iota$, so also compare two values of `nphi`.
 
 ## Signs, helicity and the helical angle
 
