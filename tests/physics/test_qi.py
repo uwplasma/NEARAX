@@ -40,6 +40,23 @@ def test_plunk_landreman_helander_2019_transform():
     assert solution.helicity == -1
 
 
+@pytest.mark.parametrize("B0_vals", [[1.0, 0.5], [1.0, 0.9], [1.3, 1.44, 0.3]])
+def test_boozer_angle_and_transform_slope_at_a_strong_mirror(B0_vals):
+    """max(B0)/min(B0) of 3, 19 and 19: dvarphi/dphi = B0 l' / <B0 l'>, and iota has a slope."""
+
+    B0_vals = jnp.array(B0_vals)
+    s = nax.Qic(**BUFFER | {"B0_vals": B0_vals})
+    B0 = jnp.cos(s.varphi[:, None] * jnp.arange(B0_vals.size)) @ B0_vals
+    expected = B0 * s.d_l_d_phi / jnp.mean(B0 * s.d_l_d_phi)
+    slope = 1 + s.geometry.d_d_phi @ (s.varphi - s.phi)
+    np.testing.assert_allclose(slope, expected, rtol=0, atol=1e-11, equal_nan=False)
+
+    transform = jax.jit(lambda c: nax.Qic(**BUFFER | {"B0_vals": B0_vals.at[1].set(c)}).iota)
+    c, step = B0_vals[1], 1e-5
+    difference = (transform(c + step) - transform(c - step)) / (2 * step)
+    np.testing.assert_allclose(jax.grad(transform)(c), difference, rtol=1e-6, equal_nan=False)
+
+
 def test_amplitude_inputs_match_their_definitions():
     """d/curvature as a cosine series and as a spline, and the term in B0'/B0."""
 
