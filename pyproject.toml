@@ -27,10 +27,10 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/uwplasma/pyQSC_JAX"
-Documentation = "https://pyqsc-jax.readthedocs.io"
-Issues = "https://github.com/uwplasma/pyQSC_JAX/issues"
-Source = "https://github.com/uwplasma/pyQSC_JAX"
+Homepage = "https://github.com/uwplasma/NEARAX"
+Documentation = "https://github.com/uwplasma/NEARAX/tree/main/docs"
+Issues = "https://github.com/uwplasma/NEARAX/issues"
+Source = "https://github.com/uwplasma/NEARAX"
 
 [project.scripts]
 nearax = "nearax.cli:run"

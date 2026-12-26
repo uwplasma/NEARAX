@@ -3,9 +3,9 @@
 NEARAX needs Python 3.11 or newer and JAX.
 
 ```bash
-python -m pip install "nearax @ git+https://github.com/uwplasma/pyQSC_JAX"          # core
-python -m pip install "nearax[plot] @ git+https://github.com/uwplasma/pyQSC_JAX"    # + Matplotlib helpers
-python -m pip install "nearax[vmex] @ git+https://github.com/uwplasma/pyQSC_JAX"    # + differentiable VMEX equilibria
+python -m pip install "nearax @ git+https://github.com/uwplasma/NEARAX"          # core
+python -m pip install "nearax[plot] @ git+https://github.com/uwplasma/NEARAX"    # + Matplotlib helpers
+python -m pip install "nearax[vmex] @ git+https://github.com/uwplasma/NEARAX"    # + differentiable VMEX equilibria
 ```
 
 The package was called pyQSC_JAX. Uninstall that first (`python -m pip uninstall pyqsc-jax`),
@@ -17,8 +17,8 @@ a changed name. A requirement pinned to a commit from before the rename keeps wo
 From a clone, for development:
 
 ```bash
-git clone https://github.com/uwplasma/pyQSC_JAX.git
-cd pyQSC_JAX
+git clone https://github.com/uwplasma/NEARAX.git
+cd NEARAX
 python -m pip install -e '.[dev,docs,plot]'
 ```
 
