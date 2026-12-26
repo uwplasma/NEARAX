@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import warnings
 
 import jax
 import jax.numpy as jnp
@@ -216,14 +217,14 @@ def test_legacy_plot_and_vtk_outputs(monkeypatch, tmp_path):
 
     monkeypatch.setattr(plt, "show", lambda: None)
     field = standard_field()
-    figure, axes = field.plot(r=0.005, ntheta=3, nphi=4, ntheta_fourier=3, show=False, close=True)
+    figure, axes = field.plot(r=0.005, ntheta=3, nphi=4, ntheta_fourier=11, show=False, close=True)
     assert axes.figure is figure
     supplied_axes = plt.figure().add_subplot(projection="3d")
     _, returned_axes = field.plot(
         r=0.005,
         ntheta=3,
         nphi=4,
-        ntheta_fourier=3,
+        ntheta_fourier=11,
         ax=supplied_axes,
         show=True,
         close=True,
@@ -237,7 +238,7 @@ def test_legacy_plot_and_vtk_outputs(monkeypatch, tmp_path):
         def AbsB(self, point):
             return jnp.linalg.norm(point) * 0 + 2.0
 
-    field.to_vtk(tmp_path / "boundary", ntheta=6, nphi=8, ntheta_fourier=6, field=UniformField())
+    field.to_vtk(tmp_path / "boundary", ntheta=6, nphi=8, ntheta_fourier=11, field=UniformField())
     text = (tmp_path / "boundary.vts").read_bytes()
     assert b"B_NearAxis" in text and b"B_BiotSavart" in text
 
@@ -285,6 +286,31 @@ def test_essos_boozer_boundary_and_field_hessian_layout():
     hessian = field.grad_grad_B_axis
     assert hessian.shape == (3, 3, 3, field.nphi)
     np.testing.assert_array_equal(jnp.moveaxis(hessian, -1, 0), field.solution.grad_grad_B_axis)
+
+
+def test_boundary_checks_the_number_of_points():
+    """2 * modes + 1 points are silent, fewer warn, modes + 1 are refused."""
+
+    field = standard_field()
+
+    def boundary(points, ntor=3):
+        return jnp.stack(
+            field.get_boundary(r=0.01, ntheta=6, nphi=8, ntheta_fourier=points, mpol=3, ntor=ntor)
+        )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        np.testing.assert_allclose(boundary(7), boundary(20), atol=1e-8)
+    with pytest.warns(UserWarning, match="mpol=3 with 6 poloidal points.*at least 7"):
+        assert jnp.all(jnp.isfinite(boundary(6)))
+    with pytest.raises(ValueError, match="mpol=3 needs more than 4 poloidal points, got 4"):
+        boundary(4)
+    nphi = field.phi.size
+    with pytest.warns(UserWarning, match=f"ntor={nphi - 2} with {nphi} toroidal points"):
+        boundary(7, ntor=nphi - 2)
+    for ntor in (nphi - 1, nphi):
+        with pytest.raises(ValueError, match=f"ntor={ntor} needs more than {ntor + 1} toroidal"):
+            boundary(7, ntor=ntor)
 
 
 def test_multiturn_boundary_gradient():

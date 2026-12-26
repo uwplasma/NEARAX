@@ -61,6 +61,17 @@ def test_implicit_root_derivative_uses_the_converged_equation():
     np.testing.assert_allclose(jax.grad(root)(2.0), 1 / (2 * jnp.sqrt(2.0)), rtol=2e-12)
 
 
+@pytest.mark.parametrize("solve", [dense_newton_root, implicit_dense_root])
+def test_integer_guess_is_converted_to_float(solve):
+    """An integer guess gives the float result; a float32 guess keeps its dtype."""
+
+    root, report = solve(lambda x: x**2 - 2, [1])
+    assert report.converged and root.dtype == jnp.float64
+    np.testing.assert_allclose(root, [np.sqrt(2)], rtol=1e-13)
+    single = solve(lambda x: x**2 - 2, jnp.ones(1, jnp.float32))[0]
+    assert single.dtype == jnp.float32
+
+
 def test_failed_root_solve_poisons_implicit_derivative():
     """An unconverged solve keeps its primal value but returns NaN grad and JVP."""
 
@@ -73,6 +84,16 @@ def test_failed_root_solve_poisons_implicit_derivative():
     assert np.isnan(jax.jit(jax.grad(unconverged))(2.0))
     assert np.isnan(jax.jvp(unconverged, (2.0,), (1.0,))[1])
     assert np.isfinite(unconverged(2.0))
+
+
+def test_forward_over_forward_with_a_masked_failed_solve():
+    """At a singular Jacobian only this order keeps the fallback's second derivative."""
+
+    def masked(parameter):
+        root, report = implicit_dense_root(lambda x: x**2 + 0 * parameter + 1.0, jnp.asarray(0.0))
+        return jnp.where(report.converged, root, parameter**3)
+
+    np.testing.assert_allclose(jax.jacfwd(jax.jacfwd(masked))(2.0), 12.0, rtol=1e-14)
 
 
 def test_implicit_linear_solve_value_and_derivatives():

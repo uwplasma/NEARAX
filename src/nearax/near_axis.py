@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -378,6 +379,21 @@ class near_axis:  # noqa: N801
         sampled on a uniform ``(theta, phi)`` grid over one field period (``nfp`` is implied)."""
 
         del nfp
+        ntheta, nphi = jnp.shape(R_2D)
+        for name, modes, points, angle in (
+            ("mpol", mpol, ntheta, "poloidal"),
+            ("ntor", ntor, nphi, "toroidal"),
+        ):
+            if points <= modes + 1:  # the highest mode is missing or folds onto mode 0 or 1
+                raise ValueError(
+                    f"{name}={modes} needs more than {modes + 1} {angle} points, got {points}."
+                )
+            if points <= 2 * modes:
+                warnings.warn(
+                    f"{name}={modes} with {points} {angle} points mixes modes; "
+                    f"use at least {2 * modes + 1}.",
+                    stacklevel=3,
+                )
         return _fft_coefficients(jnp.asarray(R_2D), mpol, ntor)[0], _fft_coefficients(
             jnp.asarray(Z_2D), mpol, ntor
         )[1]

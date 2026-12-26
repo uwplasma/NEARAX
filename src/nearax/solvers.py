@@ -96,6 +96,13 @@ def _lu_condition_estimate(matrix: jax.Array, factors, iterations: int = 5) -> j
     return jnp.where(jnp.isfinite(inverse_norm), matrix_norm * inverse_norm, jnp.inf)
 
 
+def _floating(value: ArrayLike) -> jax.Array:
+    """Convert integers to the default float; keep the dtype of floats."""
+
+    value = jnp.asarray(value)
+    return value.astype(jnp.result_type(value, float))
+
+
 def dense_newton_root(
     residual_function: Callable[[jax.Array], jax.Array],
     initial_guess: ArrayLike,
@@ -104,7 +111,7 @@ def dense_newton_root(
 ) -> tuple[jax.Array, RootSolveReport]:
     """Solve a small dense nonlinear system with damped Newton updates."""
 
-    initial_guess = jnp.asarray(initial_guess)
+    initial_guess = _floating(initial_guess)
     initial_residual = residual_function(initial_guess)
     initial_residual_norm = _infinity_norm(initial_residual)
     tolerance = jnp.maximum(options.atol, options.rtol * initial_residual_norm)
@@ -286,6 +293,10 @@ def implicit_dense_root(
     first-order tangent and cotangent entry of the returned root is NaN and zero
     entries stay zero, so a failed solve cannot silently supply a usable gradient.
     Check ``report.converged`` on the primal path.
+
+    For second derivatives where a failed solve is masked with ``jnp.where``, use
+    ``jax.jacfwd(jax.jacfwd(f))``. Orders with reverse mode can give NaN there, for
+    example at a singular Jacobian.
     """
 
     dtypes = None
@@ -297,7 +308,7 @@ def implicit_dense_root(
         # JAX before 0.7 accepts only floating auxiliary output here.
         return root, jax.tree.map(lambda leaf: leaf.astype(root.dtype), report)
 
-    root, report = root_solve(residual_function, jnp.asarray(initial_guess), newton, has_aux=True)
+    root, report = root_solve(residual_function, _floating(initial_guess), newton, has_aux=True)
     report = jax.tree.map(lambda leaf, dtype: leaf.astype(dtype), report, dtypes)
     regular = report.converged & jnp.isfinite(report.jacobian_condition_estimate)
     return _gate_tangent(root, jax.lax.stop_gradient(regular)), report
