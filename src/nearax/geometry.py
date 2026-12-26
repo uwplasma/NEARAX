@@ -6,6 +6,7 @@ from typing import Any, ClassVar
 import jax
 import jax.numpy as jnp
 import numpy as np
+from solvax import root_solve
 
 from nearax.spectral import (
     differentiation_matrix,
@@ -305,14 +306,24 @@ def _qi_map(phi, speed, period, field):
         b = field(angle)
         return b * speed / jnp.mean(b * speed)
 
-    def step(_, angle):
+    def step(angle):
         offset = periodic_antiderivative(slope(angle) - 1, period=period)
         return phi + offset - fourier_interpolate(offset, -phi[0], period=period)
 
-    # Fixed iteration count keeps the reverse pass traceable; 60 suffice up to max(B0)/min(B0) = 19.
-    angle = jax.lax.fori_loop(0, 60, step, phi)
-    error = jnp.max(jnp.abs(step(0, angle) - angle))
-    valid = (error < 100 * jnp.finfo(angle.dtype).eps) & jnp.all(field(angle) > 0)
+    def iterate(state):
+        angle, _, count = state
+        new = step(angle)
+        return new, jnp.max(jnp.abs(new - angle)), count + 1
+
+    # Stop on the update; the derivative comes from the converged equation, not the loop.
+    tolerance = 100 * jnp.finfo(phi.dtype).eps
+    angle, error, _ = jax.lax.while_loop(
+        lambda state: (state[1] >= tolerance) & (state[2] < 500),
+        iterate,
+        jax.lax.stop_gradient((phi, jnp.asarray(jnp.inf, phi.dtype), 0)),
+    )
+    angle = root_solve(lambda a: a - step(a), jax.lax.stop_gradient(angle), lambda _, a: a)
+    valid = (error < tolerance) & jnp.all(field(angle) > 0)
     return jnp.where(valid, angle, jnp.nan), jnp.where(valid, slope(angle), jnp.nan)
 
 

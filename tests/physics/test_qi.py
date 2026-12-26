@@ -40,22 +40,21 @@ def test_plunk_landreman_helander_2019_transform():
     assert solution.helicity == -1
 
 
-@pytest.mark.parametrize("mirror", [0.5, 0.9])
-def test_boozer_angle_and_transform_slope_at_a_strong_mirror(mirror):
-    """max(B0)/min(B0) of 3 and 19: the integral of dvarphi/B0 is proportional to arc length."""
+@pytest.mark.parametrize("B0_vals", [[1.0, 0.5], [1.0, 0.9], [1.3, 1.44, 0.3]])
+def test_boozer_angle_and_transform_slope_at_a_strong_mirror(B0_vals):
+    """max(B0)/min(B0) of 3, 19 and 19: dvarphi/dphi = B0 l' / <B0 l'>, and iota has a slope."""
 
-    s = nax.Qic(**BUFFER | {"B0_vals": [1.0, mirror]})
-    half = s.varphi / 2
-    integral = 2 * jnp.arctan2(
-        np.sqrt((1 - mirror) / (1 + mirror)) * jnp.sin(half), jnp.cos(half)
-    )  # closed form for B0 = 1 + mirror cos(varphi), scaled to grow by 2 pi per period
-    speed = s.d_l_d_phi / jnp.mean(s.d_l_d_phi)
-    np.testing.assert_allclose(s.geometry.d_d_phi @ (integral - s.phi), speed - 1, atol=1e-11)
+    B0_vals = jnp.array(B0_vals)
+    s = nax.Qic(**BUFFER | {"B0_vals": B0_vals})
+    B0 = jnp.cos(s.varphi[:, None] * jnp.arange(B0_vals.size)) @ B0_vals
+    expected = B0 * s.d_l_d_phi / jnp.mean(B0 * s.d_l_d_phi)
+    slope = 1 + s.geometry.d_d_phi @ (s.varphi - s.phi)
+    np.testing.assert_allclose(slope, expected, rtol=0, atol=1e-11, equal_nan=False)
 
-    transform = jax.jit(lambda e: nax.Qic(**BUFFER | {"B0_vals": jnp.stack([1.0, e])}).iota)
-    step = 1e-5
-    difference = (transform(mirror + step) - transform(mirror - step)) / (2 * step)
-    np.testing.assert_allclose(jax.grad(transform)(mirror), difference, rtol=1e-6)
+    transform = jax.jit(lambda c: nax.Qic(**BUFFER | {"B0_vals": B0_vals.at[1].set(c)}).iota)
+    c, step = B0_vals[1], 1e-5
+    difference = (transform(c + step) - transform(c - step)) / (2 * step)
+    np.testing.assert_allclose(jax.grad(transform)(c), difference, rtol=1e-6, equal_nan=False)
 
 
 def test_amplitude_inputs_match_their_definitions():

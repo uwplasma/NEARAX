@@ -83,9 +83,10 @@ and binormal together. The minimum-curvature diagnostic uses the magnitude.
 For positive $B_0(\varphi)$ the local ratio $|G_0|/B_0$ varies along the axis.
 Each Picard step sets $|G_0|$ to the grid mean of $B_0(\varphi) d\ell/d\phi$
 and integrates $d\varphi/d\phi-1$ spectrally. Interpolating the periodic offset
-back to $\phi=0$ fixes its integration constant. The angle and slope return NaN
-if any final field sample is nonpositive or the next update after 60 steps
-changes the angle by at least 100 machine epsilons in radians.
+back to $\phi=0$ fixes its integration constant. The iteration stops when an update
+changes the angle by less than 100 machine epsilons in radians. The angle and slope
+return NaN if any final field sample is nonpositive or 500 steps do not reach that.
+Derivatives come from the converged equation through SOLVAX, not from the steps.
 
 ## Signs, helicity and the helical angle
 
