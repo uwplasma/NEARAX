@@ -57,6 +57,21 @@ def test_boozer_angle_and_transform_slope_at_a_strong_mirror(B0_vals):
     np.testing.assert_allclose(jax.grad(transform)(c), difference, rtol=1e-6, equal_nan=False)
 
 
+def test_second_derivatives_through_reverse_mode():
+    """Forward over reverse mode equals forward over forward for Qsc and Qic."""
+
+    def quasisymmetric(etabar):
+        return nax.Qsc(rc=[1, 0.045], zs=[0, -0.045], nfp=3, etabar=etabar, nphi=31).iota
+
+    def quasi_isodynamic(mirror):
+        return nax.Qic(**BUFFER | {"B0_vals": jnp.stack([1.0, mirror]), "nphi": 61}).iota
+
+    for function, x in ((quasisymmetric, 0.9), (quasi_isodynamic, 0.2)):
+        reverse = jax.jit(jax.jacfwd(jax.grad(function)))(x)
+        forward = jax.jit(jax.jacfwd(jax.jacfwd(function)))(x)
+        np.testing.assert_allclose(reverse, forward, rtol=1e-9, equal_nan=False)
+
+
 def test_amplitude_inputs_match_their_definitions():
     """d/curvature as a cosine series and as a spline, and the term in B0'/B0."""
 

@@ -1,6 +1,6 @@
 # Installation
 
-NEARAX needs Python 3.11 or newer and JAX.
+NEARAX needs Python 3.10 or newer and JAX 0.8.2 or newer (0.4.38 on Python 3.10).
 
 ```bash
 python -m pip install "nearax @ git+https://github.com/uwplasma/NEARAX"          # core
