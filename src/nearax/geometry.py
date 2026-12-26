@@ -322,7 +322,16 @@ def _qi_map(phi, speed, period, field):
         iterate,
         jax.lax.stop_gradient((phi, jnp.asarray(jnp.inf, phi.dtype), 0)),
     )
-    angle = root_solve(lambda a: a - step(a), jax.lax.stop_gradient(angle), lambda _, a: a)
+    # Same equation with sine and cosine sums: a batched FFT here fails on JAX 0.10 CPU.
+    waves = 2 * jnp.pi / period * jnp.arange(1, (phi.size + 1) // 2)
+    sine, cosine = jnp.sin(phi[:, None] * waves), jnp.cos(phi[:, None] * waves)
+
+    def residual(angle):
+        rate = 2 / phi.size * slope(angle)
+        offset = sine @ (rate @ cosine / waves) - (cosine - 1) @ (rate @ sine / waves)
+        return angle - phi - offset
+
+    angle = root_solve(residual, jax.lax.stop_gradient(angle), lambda _, a: a)
     valid = (error < tolerance) & jnp.all(field(angle) > 0)
     return jnp.where(valid, angle, jnp.nan), jnp.where(valid, slope(angle), jnp.nan)
 
