@@ -657,7 +657,10 @@ def Qic(
 
 @cache
 def _paper_inputs() -> dict[str, dict[str, Any]]:
-    import tomllib
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # Python 3.10
+        import tomli as tomllib
     from importlib.resources import files
 
     return tomllib.loads(files("nearax").joinpath("presets.toml").read_text(encoding="utf-8"))

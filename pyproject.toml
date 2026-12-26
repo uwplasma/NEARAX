@@ -9,15 +9,23 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "UW Plasma", email = "rogerio.jorge@wisc.edu" }]
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 dynamic = ["version"]
-dependencies = ["jax", "solvax>=0.44.1"]
+dependencies = [
+  # JAX 0.5.0 to 0.8.1 can index constant arrays wrongly on the CPU (jax-ml/jax#33479).
+  # Python 3.10 ends at JAX 0.6.2; the NEARAX functions tested there are not affected.
+  "jax>=0.4.38; python_version < '3.11'",
+  "jax>=0.8.2; python_version >= '3.11'",
+  "solvax>=0.44.1",
+  "tomli; python_version < '3.11'",
+]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Science/Research",
   "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",

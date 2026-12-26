@@ -2,13 +2,13 @@ import json
 import os
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from nearax import Qsc, cli
+from nearax.cli import tomllib
 
 
 def test_toml_matches_python(tmp_path, monkeypatch, capsys):

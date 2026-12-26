@@ -458,6 +458,17 @@ def test_ad_safe_helpers_preserve_nan_and_negative_inputs():
     assert np.isnan(grad_e[0])
 
 
+def test_reverse_mode_when_the_second_order_solve_is_unused():
+    """The gradient of iota ignores the second-order solution that Qsc also returns."""
+
+    def iota(etabar):
+        return nax.Qsc(
+            rc=[1, 0.155, 0.0102], zs=[0, 0.154, 0.0111], nfp=2, etabar=etabar, order="r2", nphi=31
+        ).iota
+
+    np.testing.assert_allclose(jax.grad(iota)(0.64), jax.jacfwd(iota)(0.64), rtol=1e-10)
+
+
 def test_optimize_B2c_nphi_241_half_period_converges_with_matching_gradients():
     """High-resolution half-period-shifted QS case stays converged with AD/FD parity."""
 
