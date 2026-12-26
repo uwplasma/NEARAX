@@ -12,8 +12,9 @@ authors = [{ name = "UW Plasma", email = "rogerio.jorge@wisc.edu" }]
 requires-python = ">=3.10"
 dynamic = ["version"]
 dependencies = [
-  # JAX 0.5.0 to 0.8.1 can give wrong values on the CPU (jax-ml/jax#33479).
-  "jax>=0.4.38,<0.5; python_version < '3.11'",
+  # JAX 0.5.0 to 0.8.1 can index constant arrays wrongly on the CPU (jax-ml/jax#33479).
+  # Python 3.10 ends at JAX 0.6.2, where NEARAX's own results are right.
+  "jax>=0.4.38; python_version < '3.11'",
   "jax>=0.8.2; python_version >= '3.11'",
   "solvax>=0.44.1",
   "tomli; python_version < '3.11'",
