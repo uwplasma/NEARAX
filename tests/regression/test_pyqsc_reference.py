@@ -55,7 +55,7 @@ def test_finite_current_and_sigma0_match_pyqsc():
     }
     for component, expected in expected_gradient_components.items():
         np.testing.assert_allclose(
-            np.asarray(solution.grad_B_axis)[[0, 7, 15], *component],
+            np.asarray(solution.grad_B_axis)[([0, 7, 15], *component)],
             expected,
             rtol=3e-12,
             atol=3e-12,
@@ -223,7 +223,10 @@ def test_second_and_third_order_arrays_match_pyqsc(name):
         components, inverse_scale = FIELD_HESSIAN[name]
         for component, expected in components.items():
             np.testing.assert_allclose(
-                np.asarray(r3.grad_grad_B)[[0, 15, 30], *component], expected, rtol=3e-6, atol=2e-6
+                np.asarray(r3.grad_grad_B)[([0, 15, 30], *component)],
+                expected,
+                rtol=3e-6,
+                atol=2e-6,
             )
         np.testing.assert_allclose(r3.grad_grad_B_inverse_scale_length, inverse_scale, rtol=3e-7)
 

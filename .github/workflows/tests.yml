@@ -36,6 +36,8 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
+            python: "3.10"
+          - os: ubuntu-latest
             python: "3.11"
           - os: ubuntu-latest
             python: "3.12"
@@ -57,7 +59,7 @@ jobs:
       - run: python -c "import jax, nearax; print(jax.__version__, nearax.__version__, nearax.__file__)"
       - run: pytest --cov=nearax --cov-branch --cov-report=term --cov-report=xml
       - uses: codecov/codecov-action@v5
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
+        if: matrix.os == 'ubuntu-latest' && contains(fromJSON('["3.10", "3.14"]'), matrix.python)
         with:
           use_oidc: true
           fail_ci_if_error: false

@@ -315,13 +315,15 @@ def _qi_map(phi, speed, period, field):
         new = step(angle)
         return new, jnp.max(jnp.abs(new - angle)), count + 1
 
-    # Stop on the update; the derivative comes from the converged equation, not the loop.
     tolerance = 100 * jnp.finfo(phi.dtype).eps
-    angle, error, _ = jax.lax.while_loop(
-        lambda state: (state[1] >= tolerance) & (state[2] < 500),
-        iterate,
-        jax.lax.stop_gradient((phi, jnp.asarray(jnp.inf, phi.dtype), 0)),
-    )
+
+    def converge(_, start):
+        return jax.lax.while_loop(
+            lambda state: (state[1] >= tolerance) & (state[2] < 500),
+            iterate,
+            (start, jnp.asarray(jnp.inf, start.dtype), 0),
+        )[:2]
+
     # Same equation with sine and cosine sums: a batched FFT here fails on JAX 0.10 CPU.
     waves = 2 * jnp.pi / period * jnp.arange(1, (phi.size + 1) // 2)
     sine, cosine = jnp.sin(phi[:, None] * waves), jnp.cos(phi[:, None] * waves)
@@ -331,7 +333,8 @@ def _qi_map(phi, speed, period, field):
         offset = sine @ (rate @ cosine / waves) - (cosine - 1) @ (rate @ sine / waves)
         return angle - phi - offset
 
-    angle = root_solve(residual, jax.lax.stop_gradient(angle), lambda _, a: a)
+    # Stop on the update; the derivative comes from the converged equation, not the loop.
+    angle, error = root_solve(residual, phi, converge, has_aux=True)
     valid = (error < tolerance) & jnp.all(field(angle) > 0)
     return jnp.where(valid, angle, jnp.nan), jnp.where(valid, slope(angle), jnp.nan)
 

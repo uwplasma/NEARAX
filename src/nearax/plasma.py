@@ -12,6 +12,7 @@ import numpy as np
 
 from nearax.models import NearAxisSolution
 from nearax.second_order import MU0
+from nearax.solvers import _largest
 from nearax.spectral import periodic_antiderivative
 
 ArrayLike = Any
@@ -690,7 +691,7 @@ def plasma_gradient_on_axis(
         external_gradient_independent=pack_symmetric_trace_free_rank2(external_gradient),
         maximum_divergence=jnp.max(jnp.abs(plasma_divergence)),
         maximum_ampere_error=jnp.max(jnp.abs(ampere)),
-        maximum_external_asymmetry=jnp.max(jnp.abs(external_asymmetry)),
+        maximum_external_asymmetry=_largest(jnp.abs(external_asymmetry)),
         maximum_external_trace=jnp.max(jnp.abs(external_trace)),
     )
 
