@@ -84,7 +84,7 @@ For positive $B_0(\varphi)$ the local ratio $|G_0|/B_0$ varies along the axis.
 Each Picard step sets $|G_0|$ to the grid mean of $B_0(\varphi) d\ell/d\phi$
 and integrates $d\varphi/d\phi-1$ spectrally. Interpolating the periodic offset
 back to $\phi=0$ fixes its integration constant. The angle and slope return NaN
-if any final field sample is nonpositive or the next update after 20 steps
+if any final field sample is nonpositive or the next update after 60 steps
 changes the angle by at least 100 machine epsilons in radians.
 
 ## Signs, helicity and the helical angle

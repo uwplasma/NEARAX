@@ -309,8 +309,8 @@ def _qi_map(phi, speed, period, field):
         offset = periodic_antiderivative(slope(angle) - 1, period=period)
         return phi + offset - fourier_interpolate(offset, -phi[0], period=period)
 
-    # Fixed iteration count keeps the reverse pass traceable.
-    angle = jax.lax.fori_loop(0, 20, step, phi)
+    # Fixed iteration count keeps the reverse pass traceable; 60 suffice up to max(B0)/min(B0) = 19.
+    angle = jax.lax.fori_loop(0, 60, step, phi)
     error = jnp.max(jnp.abs(step(0, angle) - angle))
     valid = (error < 100 * jnp.finfo(angle.dtype).eps) & jnp.all(field(angle) > 0)
     return jnp.where(valid, angle, jnp.nan), jnp.where(valid, slope(angle), jnp.nan)

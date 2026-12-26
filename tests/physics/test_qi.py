@@ -40,6 +40,24 @@ def test_plunk_landreman_helander_2019_transform():
     assert solution.helicity == -1
 
 
+@pytest.mark.parametrize("mirror", [0.5, 0.9])
+def test_boozer_angle_and_transform_slope_at_a_strong_mirror(mirror):
+    """max(B0)/min(B0) of 3 and 19: the integral of dvarphi/B0 is proportional to arc length."""
+
+    s = nax.Qic(**BUFFER | {"B0_vals": [1.0, mirror]})
+    half = s.varphi / 2
+    integral = 2 * jnp.arctan2(
+        np.sqrt((1 - mirror) / (1 + mirror)) * jnp.sin(half), jnp.cos(half)
+    )  # closed form for B0 = 1 + mirror cos(varphi), scaled to grow by 2 pi per period
+    speed = s.d_l_d_phi / jnp.mean(s.d_l_d_phi)
+    np.testing.assert_allclose(s.geometry.d_d_phi @ (integral - s.phi), speed - 1, atol=1e-11)
+
+    transform = jax.jit(lambda e: nax.Qic(**BUFFER | {"B0_vals": jnp.stack([1.0, e])}).iota)
+    step = 1e-5
+    difference = (transform(mirror + step) - transform(mirror - step)) / (2 * step)
+    np.testing.assert_allclose(jax.grad(transform)(mirror), difference, rtol=1e-6)
+
+
 def test_amplitude_inputs_match_their_definitions():
     """d/curvature as a cosine series and as a spline, and the term in B0'/B0."""
 
