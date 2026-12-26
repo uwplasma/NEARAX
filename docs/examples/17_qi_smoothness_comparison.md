@@ -17,12 +17,13 @@ At the default `nphi = 301` the script prints:
 | `simple-fourier` | -0.659415 | 5.2021 | 0.23470 | 6.05e-03 | 3.45e-06 |
 | `spline` | -0.661301 | 4.8796 | 0.22900 | 6.26e-03 | 3.23e-06 |
 
-The trace error is the largest trace of $\nabla\mathbf{B}$ on the axis over its largest entry, zero
-for an exact vacuum field. The $\sigma$ tail is the RMS of the upper half of its spectrum in $\phi$
-over the peak. Neither separates the smooth labels from `buffer` here; the user guide relates both
-to the shape of the axis. They depend mostly on the grid: from `nphi = 151` to 451 the trace error falls from
-5e-2–7e-2 to about 2e-4 and the tail from 3e-5–4e-5 to 5e-7–8e-7. Over the same grids $\iota$ changes by
-less than 5e-5 and the smallest $L_{\nabla B}$ by about 2 %.
+The trace error is the largest trace of $\nabla\mathbf{B}$ on the axis over its largest entry. The
+trace is $\nabla\cdot\mathbf{B}$, so it measures the error of the grid; it does not bound the error
+of the full gradient. The $\sigma$ tail is the RMS of the upper half of its spectrum in cylindrical
+$\phi$ over the peak. Neither separates the smooth labels from `buffer` here; the user guide relates
+both to the shape of the axis. From `nphi = 151` to 451 the trace error falls from 5e-2–7e-2 to
+about 2e-4 and the tail from 3e-5–4e-5 to 5e-7–8e-7. Over the same grids $\iota$ changes by less
+than 5e-5 and the smallest $L_{\nabla B}$ by about 2 %.
 
 The label does change the solution. `buffer` keeps the field omnigenous outside its buffers and
 has the largest elongation and the smallest $L_{\nabla B}$ of the six.
