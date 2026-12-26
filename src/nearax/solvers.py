@@ -260,10 +260,10 @@ def implicit_dense_root(
     Newton runs as the solver inside SOLVAX's custom root, which JAX never
     differentiates, so JVPs and VJPs use the implicit function theorem rather
     than the iteration history. The implicit derivative is valid only at a converged
-    root with a regular (finite-condition) Jacobian; otherwise every tangent
-    and cotangent of the returned root is NaN, so a failed solve can never
-    silently supply a usable gradient. Check ``report.converged`` on the
-    primal path.
+    root with a regular (finite-condition) Jacobian; otherwise every nonzero
+    first-order tangent and cotangent entry of the returned root is NaN and zero
+    entries stay zero, so a failed solve cannot silently supply a usable gradient.
+    Check ``report.converged`` on the primal path.
     """
 
     dtypes = None
