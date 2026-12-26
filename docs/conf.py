@@ -78,7 +78,7 @@ html_static_path = ["_static"]
 html_css_files = ["custom.css"]
 html_show_sourcelink = False
 html_theme_options = {
-    "github_url": "https://github.com/uwplasma/pyQSC_JAX",
+    "github_url": "https://github.com/uwplasma/NEARAX",
     "header_links_before_dropdown": 7,
     "navbar_align": "left",
     "secondary_sidebar_items": ["page-toc", "edit-this-page"],
@@ -91,7 +91,7 @@ html_theme_options = {
 }
 html_context = {
     "github_user": "uwplasma",
-    "github_repo": "pyQSC_JAX",
+    "github_repo": "NEARAX",
     "github_version": "main",
     "doc_path": "docs",
 }
