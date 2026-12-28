@@ -323,14 +323,17 @@ def test_parameters_for_validates_handedness_helicity_lasym_and_nphi(fake_vmex):
     with pytest.raises(ValueError, match="helicity"):
         problem.parameters_for(qh)
 
-    # User-specified QS target helicity_n != reference helicity still accepts its own solution.
+    # Under jit another helicity gives NaN.
+    assert jnp.all(jnp.isnan(jax.jit(problem.parameters_for)(qh).rbc))
+
+    # The helicity is free if no surface measures it or the user chose helicity_n.
     custom_target = _make_problem(qa, ntor=2, ntheta=8, mpol=3, helicity_n=1)
     assert custom_target.helicity_n == 1
-    assert custom_target.reference_helicity == 0
-    assert jnp.all(jnp.isfinite(custom_target.parameters_for(qa).rbc))
-    assert jnp.all(jnp.isfinite(jax.jit(custom_target.parameters_for)(qa).rbc))
-    with pytest.raises(ValueError, match="helicity"):
-        custom_target.parameters_for(qh)
+    no_surfaces = _make_problem(qa, ntor=2, ntheta=8, mpol=3, qs_surfaces=())
+    for accepting in (custom_target, no_surfaces):
+        for solution in (qa, qh):
+            assert jnp.all(jnp.isfinite(accepting.parameters_for(solution).rbc))
+            assert jnp.all(jnp.isfinite(jax.jit(accepting.parameters_for)(solution).rbc))
 
     # Nonzero RBS/ZBC rejected when problem.input.lasym is False.
     asymmetric = _qa_solution(nphi=11, asymmetric=True)

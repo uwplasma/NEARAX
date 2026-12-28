@@ -639,7 +639,7 @@ class VmexProblem:
     helicity_m: int
     helicity_n: int
     handedness: int  # sG * spsi of the solution, the sign of its Boozer Jacobian
-    reference_helicity: int  # solution.helicity of the reference solution
+    reference_helicity: int | None  # solution.helicity if qs_surfaces use the default helicity_n
     ntheta: int
     mpol: int
     ntor: int
@@ -834,11 +834,12 @@ def vmex_parameters_from_solution(
         handedness == problem.handedness,
         "The new solution must have the problem's handedness (sG * spsi).",
     )
-    helicity_matches = solution.helicity == problem.reference_helicity
+    expected = problem.reference_helicity
+    helicity_matches = expected is None or solution.helicity == expected
     if _concrete_bool(helicity_matches) is False:
         raise ValueError(
             "The new solution must have the problem's reference helicity "
-            f"(expected helicity={problem.reference_helicity}, "
+            f"(expected helicity={expected}, "
             f"got {int(np.asarray(solution.helicity))})."
         )
     selected_radius = problem.radius if radius is None else radius
@@ -907,6 +908,7 @@ def to_vmex_problem(
     )
     handedness = solution.inputs.sG * solution.inputs.spsi
     reference_helicity = int(np.asarray(solution.helicity))
+    helicity_used = bool(surfaces) and helicity_n is None
     if helicity_n is None:
         # |B| depends on theta + helicity nfp phi here, and theta changes sign as iota does.
         helicity_n = handedness * reference_helicity
@@ -988,7 +990,7 @@ def to_vmex_problem(
         helicity_m=helicity_m,
         helicity_n=helicity_n,
         handedness=handedness,
-        reference_helicity=reference_helicity,
+        reference_helicity=reference_helicity if helicity_used else None,
         ntheta=ntheta,
         mpol=mpol,
         ntor=ntor,

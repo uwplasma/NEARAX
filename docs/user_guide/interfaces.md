@@ -41,8 +41,10 @@ well, grad = jax.value_and_grad(
 and flux (`PHIEDGE`) exactly as `to_vmec` does and returns a reusable
 {class}`~nearax.VmexProblem`: static resolution and solver controls plus a
 differentiable parameter pytree. `problem.parameters_for(new_solution)` maps another
-near-axis solution with the same `nfp` into that pytree, so gradients flow from the
-near-axis inputs through the boundary map and the VMEX equilibrium. The quasisymmetry
+near-axis solution into that pytree, so gradients flow from the near-axis inputs through
+the boundary map and the VMEX equilibrium. The solution needs the same `nfp` and
+`sG * spsi`, and the same helicity if `qs_surfaces` are used with the default `helicity_n`;
+under a JAX transformation another helicity gives NaN. The quasisymmetry
 helicity defaults to $(M, N) = (1, h)$, with $h$ = `geometry.frame_helicity`; the traceable
 quasisymmetry profile requires stellarator symmetry (pass `qs_surfaces=()` for asymmetric
 boundaries) and is off by default for quasi-isodynamic solutions.
