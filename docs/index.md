@@ -9,13 +9,13 @@ Differentiable near-axis construction of quasisymmetric stellarators in JAX, wit
 on-axis field jet and its separation into a plasma part and an external (coil) target.
 </p>
 
-```{figure} _static/figures/overview.png
-:width: 55%
-:alt: A four-period finite-pressure stellarator surface constructed near the axis
+```{figure} _static/figures/overview.webp
+:width: 100%
+:alt: Quasi-axisymmetric, quasi-helical, and quasi-isodynamic near-axis stellarator surfaces colored by magnetic field strength
 
-Stellarator-database configuration 52521 {cite}`curvo2025deep`: four field periods, finite
-pressure, zero on-axis current, surface drawn at $r =$ {{ overview_radius }} m
-(singular radius {{ db_r_singularity }} m).
+Near-axis flux surfaces colored by $|B|$: quasi-axisymmetric (`precise QA`, $n_\mathrm{fp}=2$,
+$r=0.15$ m), quasi-helical (`2022 QH nfp4 well`, $n_\mathrm{fp}=4$, $r=0.12$ m), and smooth
+quasi-isodynamic ($n_\mathrm{fp}=1$, $r=0.08$ m).
 ```
 
 ::::{grid} 1 2 3 3
