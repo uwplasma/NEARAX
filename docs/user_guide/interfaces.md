@@ -82,3 +82,53 @@ plasma functions and STF packers of `nearax.plasma`, `to_vmec`, `vmec_boundary`,
 `uniform_cylindrical_surface`, `geometry.compute_axis_geometry`, and `second_order.MU0`.
 These module paths are kept stable, and the adapter's attributes and methods are checked by
 `tests/unit/test_api.py` and `.github/workflows/compatibility.yml`.
+
+
+## Command-line and TOML interface
+
+The `nearax` command solves both quasisymmetric (`Qsc`) and quasi-isodynamic (`Qic`)
+configurations from flat or sectioned TOML files and optional command-line overrides.
+Flat top-level `Qsc` files (`nearax case.toml`) remain supported and print a compact JSON
+summary to standard output.
+
+Structured TOML decks support the sections `[equilibrium]`, `[axis]`, `[qi]`,
+`[second_order]`, `[solver]`, `[optimize]`, `[diagnostics]`, `[field_jet]`, `[plasma]`,
+`[vmec]`, `[vmex]`, and `[output]`. Unknown keys, duplicate keys across sections, and
+mismatched types are rejected before tracing.
+
+```toml
+[equilibrium]
+preset = "r2 section 5.3"
+order = "r3"
+nphi = 61
+
+[optimize]
+optimize_B2c = true
+
+[diagnostics]
+b20 = true
+mercier = true
+singularity = true
+residuals = true
+
+[field_jet]
+enabled = true
+
+[vmec]
+path = "input.case"
+r = 0.03
+
+[output]
+json = "summary.json"
+npz = "solution.npz"
+pretty = true
+```
+
+When `[vmec]` is configured without an explicit `order`, second-order solutions are
+automatically upgraded via `solve_third_order` so exported boundaries include the
+third-order flux-surface correction. Run `nearax --list-presets` to print bundled paper
+presets, or invoke a preset directly from the command line:
+
+```bash
+nearax --preset "r2 section 5.1" --optimize-b2c --mercier --to-vmec input.qa --r 0.02
+```
