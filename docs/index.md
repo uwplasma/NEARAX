@@ -5,8 +5,8 @@ html_theme.sidebar_secondary.remove: true
 # NEARAX
 
 <p class="lead" style="text-align:center; max-width: 46rem; margin: 1rem auto;">
-Differentiable near-axis construction of quasisymmetric stellarators in JAX, with the
-on-axis field jet and its separation into a plasma part and an external (coil) target.
+Differentiable near-axis construction of quasisymmetric and quasi-isodynamic stellarators in JAX,
+with the on-axis field jet and its separation into a plasma part and an external coil target.
 </p>
 
 ```{figure} _static/figures/overview.webp
@@ -24,21 +24,21 @@ quasi-isodynamic ($n_\mathrm{fp}=1$, $r=0.08$ m).
 :::{grid-item-card} Getting started
 :link: getting_started/index
 :link-type: doc
-Install with 64-bit JAX and run a first solve.
+Install with 64-bit JAX and run your first QS and QI solves.
 :::
 
 :::{grid-item-card} Theory
 :link: theory/index
 :link-type: doc
-Conventions, the first-, second- and third-order equations, the field jet, the plasma
-field and the VMEC export, with every algorithm.
+Conventions, first-, second-, and third-order equations, smooth QI labels, the field jet,
+the plasma field, and VMEC export.
 :::
 
 :::{grid-item-card} User guide
 :link: user_guide/index
 :link-type: doc
-Solutions and inputs, lazy diagnostics, plotting, derivatives and optimization, VMEX and
-ESSOS.
+Solutions and inputs, smooth QI methods, lazy diagnostics, plotting, implicit derivatives,
+VMEX, and ESSOS.
 :::
 
 :::{grid-item-card} Examples
@@ -56,30 +56,34 @@ The public names exported by `nearax`.
 :::{grid-item-card} Development
 :link: development/index
 :link-type: doc
-Tests and validation results.
+Tests, validation benchmarks, and contributor guidelines.
 :::
 ::::
 
 ## What the code does
 
-Given a closed magnetic axis and a few scalars, NEARAX solves the Garren-Boozer
-near-axis equations {cite}`garren1991magnetic,landreman2019numerical,landreman2019highorder`
-for a quasisymmetric magnetic field expanded in the distance $r$ from the axis.
+Given a closed magnetic axis and a small set of scalar or harmonic parameters, NEARAX solves the
+Garren-Boozer near-axis equations
+{cite}`garren1991magnetic,landreman2019numerical,landreman2019highorder` for quasisymmetric
+configurations and the first-order omnigenity system
+{cite}`plunk2019direct,camachomata2022direct,rodriguez2025near` for quasi-isodynamic
+configurations.
 
-| order | content |
-|---|---|
-| first ($r$) | periodic $\sigma$ equation for the rotational transform $\iota$ and the elliptical cross-section |
-| second ($r^2$) | complete finite-pressure, finite-current system for $X_{20}, Y_{20}$, the second harmonics and $B_{20}$ |
-| third ($r^3$) | the pyQSC-compatible flux-constraint correction to the boundary |
-| diagnostics | on-axis field, gradient and Hessian; singular radius; Mercier terms; $B_{20}$ spectrum |
-| plasma field | matched free-space field of the plasma current, its gradient and Hessian, and the external vacuum target $3+5+7$ |
-| export | VMEC `&INDATA` file and an in-memory, differentiable VMEX problem |
+| capability | scope |
+| --- | --- |
+| first-order QS ($r$) | periodic $\sigma$ equation for $\iota$, elliptical cross-sections, elongation, and $\nabla\mathbf B$ |
+| second-order QS ($r^2$) | complete finite-pressure, finite-current system for $X_{20}, Y_{20}$, second harmonics, $B_{20}$, and $G_2$ |
+| third-order QS ($r^3$) | pyQSC-compatible flux-constraint boundary correction |
+| first-order QI ($r$) | signed Frenet frame, iterative Boozer $\varphi$, six field-line label modes, and degree-7 amplitude splines |
+| diagnostics | on-axis field, gradient, and Hessian, singular radius, Mercier terms, and exact single-LU `optimize_B2c` |
+| plasma field | matched free-space plasma field, gradient, and Hessian, plus the external vacuum target ($3+5+7$) |
+| export | VMEC `&INDATA` file and in-memory, differentiable VMEX problem |
 
 * Every solution is an immutable JAX pytree. `solve` is compiled with `jax.jit`, and a new
   value of a scalar input does not recompile it.
 * The nonlinear and linear solves are differentiated through the implicit-function theorem
   at the converged solution. A failed solve returns NaN derivatives, never a wrong one.
-* All computations use 64-bit floats.
+* All computations require 64-bit floats.
 
 ## Quick look
 
@@ -88,11 +92,10 @@ import jax
 jax.config.update("jax_enable_x64", True)
 import nearax as nax
 
-solution = nax.Qsc(rc=[1.0, 0.155, 0.0102], zs=[0.0, 0.154, 0.0111], nfp=2,
-                   etabar=0.64, B2c=-0.00322, order="r2", nphi=61)
+solution = nax.Qsc.from_paper("r2 section 5.1", order="r2", nphi=61)
 print(solution.iota, solution.B20_variation, solution.r_singularity)
 
-# derivative of the B20 variation with respect to etabar, through both implicit solves
+# Derivative of the B20 variation with respect to etabar, through both implicit solves
 axis = solution.axis
 d = jax.grad(lambda e: nax.solve(axis=axis, etabar=e, B2c=-0.00322,
                                  order=2, nphi=61).B20_variation)(0.64)

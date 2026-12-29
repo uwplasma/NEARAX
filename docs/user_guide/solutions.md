@@ -2,8 +2,8 @@
 
 ## Inputs
 
-{func}`nearax.solve` takes an {class}`~nearax.Axis` and keyword scalars;
-{func}`nearax.Qsc` accepts the classic positional order
+{func}`nearax.solve` takes an {class}`~nearax.Axis` and keyword scalars,
+and {func}`nearax.Qsc` accepts the classic positional order
 `rc, zs, rs, zc, nfp, etabar, sigma0, B0, I2, sG, spsi, nphi, B2s, B2c, p2, order`.
 The JAX options `root_options` and `diagnostics` are keyword-only.
 
@@ -34,6 +34,26 @@ A new value of a static argument, a different `nfp` or a different number of axi
 compiles a new one ({doc}`differentiation`). `solve` validates its inputs eagerly and
 raises `ValueError`/`TypeError` for bad shapes, signs or orders.
 
+## Quasi-isodynamic inputs (`Qic`)
+
+{func}`nearax.Qic` constructs stellarator-symmetric first-order quasi-isodynamic fields
+with varying $B_0(\varphi)$ and returns a {class}`~nearax.NearAxisSolution` whose `inputs`
+is a {class}`~nearax.QiInputs` and whose `qi` field holds a {class}`~nearax.QiFirstOrder`
+(`B0`, `d`, `d_bar`, `alpha`, `window`).
+
+| argument | default | meaning |
+| --- | --- | --- |
+| `B0_vals` | required | cosine harmonics of $B_0(\varphi)$ [T] |
+| `d_over_curvature` | `0.0` | scalar or cosine harmonics of $\bar d = d/\kappa$ |
+| `d_over_curvature_spline` | `()` | knots for the even degree-7 periodic spline $S(\varphi)$ |
+| `d_svals` | `(0.0,)` | sine harmonics of $d(\varphi)$ [1/m] |
+| `k_second_order_SS` | `0.0` | empirical $B_0'/B_0$ shaping coefficient |
+| `omn_method` | `"non-zone"` | field-line label mode ({doc}`qi_smooth_methods`) |
+| `k_buffer`, `p_buffer` | `1`, `2` | polynomial or Fourier label orders |
+| `label_svals` | `None` | differentiable sine modes for `omn_method="fourier"` |
+| `delta` | `None` | buffer width in Boozer angle (for `omn_method="buffer"`) |
+| `inflection_modes` | `(2, 1)` | even/odd axis modes enforcing zero curvature at extrema |
+
 ## The solution object
 
 The result is an immutable {class}`~nearax.NearAxisSolution`, a JAX pytree that can be
@@ -49,7 +69,7 @@ returned from `jax.jit` and batched with `jax.vmap`. To change an input, solve a
 
 Second- and third-order coefficients can be read directly from the solution
 (`solution.X20` is `solution.second_order.X20`). Asking a first-order solution for a
-second-order name raises `AttributeError`; nothing is returned stale or half-initialized.
+second-order name raises `AttributeError`, so nothing is returned stale or half-initialized.
 
 ## Checking a result
 
@@ -64,7 +84,7 @@ assert solution.linear_report.well_conditioned        # condition estimate <= 1e
 ```
 
 and, for anything that depends on the grid, solve again with twice the `nphi` and
-compare. $B_{20}$, the Hessian and the plasma field need more points than $\iota$; the
+compare. $B_{20}$, the Hessian, and the plasma field need more points than $\iota$. The
 {doc}`../theory/second_order` figure shows typical rates. `root_report` and
 `linear_report` hold residuals, iteration counts and condition estimates.
 

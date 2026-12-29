@@ -44,11 +44,11 @@ $8\times10^{-12}$ and the $X_{20}$, $Y_{20}$, $B_{20}$ arrays to $1.1\times10^{-
 | $d(B_{20}\text{ variation})/d\bar\eta$ vs centred difference | LS 5.1 | {{ ad_B20_variation_relative_error }} |
 | $dr_\mathrm{sing}/d\bar\eta$ vs centred difference | LS 5.1 | {{ ad_r_singularity_relative_error }} |
 
-**Analytic limits** tested for the plasma field: circular-axis finite part below
-$10^{-13}$ and the local-induction logarithm; vanishing core constants for a circular
-section; vacuum and pressure-only limits; straight circular and sheared elliptical
-channels; the circular finite-conductor curvature limit of the Hessian; spectral and
-angular convergence; JIT and radius JVPs. Resolved-volume Biot-Savart references with the
+**Analytic limits** tested for the plasma field include the circular-axis finite part below
+$10^{-13}$ and the local-induction logarithm, vanishing core constants for a circular
+section, vacuum and pressure-only limits, straight circular and sheared elliptical
+channels, the circular finite-conductor curvature limit of the Hessian, spectral and
+angular convergence, and JIT and radius JVPs. Resolved-volume Biot-Savart references with the
 predicted $a^4|\log a|$ error, VMEC2000 radius scans and the benchmarks are in
 [plasma-coil-fields](https://github.com/rogeriojorge/plasma-coil-fields/tree/pyqsc-jax-validation/pyqsc_jax_validation).
 
@@ -78,5 +78,5 @@ Quoted numbers enter the pages as MyST substitutions from
 * Keep equations readable in the source and give every public function a docstring with
   units and scope.
 * `float64` is required and never switched on at import.
-* A result that can fail carries a report; failure is data, not an exception, inside
+* A result that can fail carries a report, so failure is data rather than an exception inside
   compiled code.

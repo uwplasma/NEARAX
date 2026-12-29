@@ -15,7 +15,7 @@ profile values and `lasym`. The returned Fourier coefficients and reconstruction
 errors reflect the modes written after symmetry and tolerance filtering. The sampled
 `R` and `Z` remain the original surface. Use {func}`~nearax.vmec_boundary` for the
 unfiltered projection. The exporter raises before writing if the boundary angle inversion
-fails; reduce `r` or raise `newton_iterations`. See {doc}`../theory/vmec` for the
+fails. Reduce `r` or raise `newton_iterations`. See {doc}`../theory/vmec` for the
 algorithm, the file contents and the `MPOL = mpol + 1` convention.
 {func}`~nearax.vmec_boundary` is the jittable, differentiable part without file I/O.
 
@@ -43,14 +43,14 @@ and flux (`PHIEDGE`) exactly as `to_vmec` does and returns a reusable
 differentiable parameter pytree. `problem.parameters_for(new_solution)` maps another
 near-axis solution into that pytree, so gradients flow from the near-axis inputs through
 the boundary map and the VMEX equilibrium. The solution needs the same `nfp` and
-`sG * spsi`, and the same helicity if `qs_surfaces` are used with the default `helicity_n`;
-under a JAX transformation another helicity gives NaN. The quasisymmetry
-helicity defaults to $(M, N) = (1, h)$, with $h$ = `geometry.frame_helicity`; the traceable
+`sG * spsi`, and the same helicity if `qs_surfaces` are used with the default `helicity_n`.
+Under a JAX transformation another helicity gives NaN. The quasisymmetry
+helicity defaults to $(M, N) = (1, h)$, with $h$ = `geometry.frame_helicity`. The traceable
 quasisymmetry profile requires stellarator symmetry (pass `qs_surfaces=()` for asymmetric
 boundaries) and is off by default for quasi-isodynamic solutions.
-`VmexRadialQuantities.iota` uses the NEARAX sign; `iota_vmec` keeps VMEC's.
+`VmexRadialQuantities.iota` uses the NEARAX sign, while `iota_vmec` keeps VMEC's.
 The interface was validated against VMEX commit `2a40d756`
-(`problem.validated_commit`); {doc}`../examples/14_vmex_radial_profiles` runs it.
+(`problem.validated_commit`), and {doc}`../examples/14_vmex_radial_profiles` runs it.
 
 ## ESSOS
 
@@ -59,9 +59,9 @@ The interface was validated against VMEX commit `2a40d756`
 **Near-axis field.** `nearax.near_axis.near_axis` is a thin mutable adapter over
 {func}`~nearax.solve` for stellarator-symmetric axes. It keeps the pyQSC/ESSOS
 interface: constructor arguments `rc, zs, etabar, B0, sigma0, I2, nphi, spsi, sG, nfp,
-order, B2c, p2, B2s`; the degrees of freedom `dofs`/`x` ordered `rc, zs, etabar` (setting
-them re-solves); the historical `(component, sample)` layouts of `B_axis`, `grad_B_axis`
-and `grad_grad_B_axis`; and `get_boundary`, `to_vmec`, `plot`, `B_mag`, `to_vtk`. Every
+order, B2c, p2, B2s`, the degrees of freedom `dofs`/`x` ordered `rc, zs, etabar` (setting
+them re-solves), the historical `(component, sample)` layouts of `B_axis`, `grad_B_axis`,
+and `grad_grad_B_axis`, and `get_boundary`, `to_vmec`, `plot`, `B_mag`, and `to_vtk`. Every
 other attribute is delegated to the immutable `solution`. It requires odd `nphi`. New code
 should use `solve` directly.
 
@@ -77,6 +77,6 @@ ddB_ext = result.external_hessian_independent         # (nphi, 7)  xxx ... yyz
 
 NEARAX never imports ESSOS. ESSOS imports `near_axis`, `Qsc`, `solve`, `Axis`, the
 plasma functions and STF packers of `nearax.plasma`, `to_vmec`, `vmec_boundary`,
-`uniform_cylindrical_surface`, `geometry.compute_axis_geometry` and `second_order.MU0`;
-these module paths are kept stable, and the adapter's attributes and methods are checked by
+`uniform_cylindrical_surface`, `geometry.compute_axis_geometry`, and `second_order.MU0`.
+These module paths are kept stable, and the adapter's attributes and methods are checked by
 `tests/unit/test_api.py` and `.github/workflows/compatibility.yml`.

@@ -2,7 +2,7 @@
 
 The near-axis solution gives the **total** field jet on the axis. Coil design needs the
 part produced by the coils. This page computes the free-space field of the plasma current,
-its gradient and its Hessian on the axis, and subtracts them from the total jet; what
+its gradient, and its Hessian on the axis, and subtracts them from the total jet. What
 remains is the external vacuum target, $3 + 5 + 7$ independent numbers per axis point.
 Nothing requires a finite-radius surface, but a **formal radius** $a > 0$ of the current
 channel is required: it fixes the enclosed current and the matching scale.
@@ -49,7 +49,7 @@ $$
 \mu_0 I_p(a) = \pi a^2 j = 2\pi\chi I_2a^2 .
 $$
 
-Holding $I_2$ fixed while varying $a$ holds the on-axis current density fixed; holding
+Holding $I_2$ fixed while varying $a$ holds the on-axis current density fixed, whereas holding
 amperes fixed needs $I_2\propto a^{-2}$, a different ordering.
 
 ## Matched field on the axis
@@ -79,7 +79,7 @@ $$
 {func}`~nearax.regularized_axis_integral` evaluates it as follows.
 
 1. The angle is the spectral antiderivative of $d\varphi/d\phi$ (exact increment
-   $2\pi/n_\mathrm{fp}$ per period, pinned to $0$ at the first node; equal to
+   $2\pi/n_\mathrm{fp}$ per period, pinned to $0$ at the first node, and equal to
    `geometry.varphi` for constant $B_0$).
 2. The bounded integrand behaves near the coincident node as
    $c\,\mathrm{sign}(s) + a_1|s| + \text{smooth} + O(|s|^3)$. The coincident node is given
@@ -93,14 +93,14 @@ $$
    $\left[4(w_{1} + w_{-1}) - (w_{2} + w_{-2})\right]/24$ equals $a_1h^2/6$ and vanishes for
    the smooth $h^2$ term, leaving $O(h^4)$.
 
-The convergence figure on {doc}`second_order` (panel c) shows both rates; at $n_\phi = 61$
+The convergence figure on {doc}`second_order` (panel c) shows both rates. At $n_\phi = 61$
 the error is {{ convergence_integral_error_61 }} with the correction and
 {{ convergence_integral_plain_61 }} without.
 
 **Matching length.** The code evaluates the bracket at an arbitrary matching length
 $L_\mathrm{ref}$ as
-$\mathcal R - \kappa\mathbf b\log\frac{L_\mathrm{ref}}{4\ell'} + \kappa\mathbf b\left(\log\frac{2L_\mathrm{ref}}{a} + C_b\right) + \kappa C_n\mathbf n$;
-the two logarithms cancel in $L_\mathrm{ref}$. `maximum_matching_scale_error` compares
+$\mathcal R - \kappa\mathbf b\log\frac{L_\mathrm{ref}}{4\ell'} + \kappa\mathbf b\left(\log\frac{2L_\mathrm{ref}}{a} + C_b\right) + \kappa C_n\mathbf n$,
+where the two logarithms cancel in $L_\mathrm{ref}$. `maximum_matching_scale_error` compares
 $L_\mathrm{ref} = 4\ell'$ and $7\ell'$: {{ db_matching_scale_error }} for database
 configuration 52521.
 
@@ -118,7 +118,7 @@ averaged over `angular_resolution` (default 128) angles. It carries the pressure
 field when $I_2 = 0$.
 
 `estimated_field_remainder` $=\max|\mathbf B_p|\,(a/\ell')^2(1 + |\log(a/\ell')|)$ is an
-order-of-magnitude indicator of the omitted relative order, not a bound;
+order-of-magnitude indicator of the omitted relative order rather than a bound,
 `formal_radius_to_curvature_radius` $= a\max\kappa$ should be small.
 
 ## Gradient
@@ -164,7 +164,7 @@ $$
 
 the tangential row is the derivative of the matched field along the axis,
 $g_{tt} = B_{t,s} - \kappa B_n$, $g_{tn} = B_{n,s} + \kappa B_t - \tau B_b$,
-$g_{tb} = B_{b,s} + \tau B_n$, and $g_{bb} = -g_{tt} - g_{nn}$; the tensor is symmetric
+$g_{tb} = B_{b,s} + \tau B_n$, and $g_{bb} = -g_{tt} - g_{nn}$. The tensor is symmetric
 and trace-free. It is valid for stellarator-symmetric solutions with $I_2 = 0$.
 
 {func}`~nearax.plasma_gradient_on_axis` selects (does not sum) the two branches with
@@ -204,9 +204,9 @@ contribute:
 
 1. the affine weighted current, with $\alpha_n = (c - \sigma s)/x$, $\alpha_b = \chi xs$ for
    each Frenet component ($c$, $s$) of $\mathbf w^\star_{2c}$, $\mathbf w_{2s}$:
-   $\mathbf A^{(1)} = -\Phi/(2\pi)$;
+   $\mathbf A^{(1)} = -\Phi/(2\pi)$.
 2. curvature: $A_t \mathrel{+}= \frac{j\kappa}{4\pi}\left[\Phi(1, 0) - \pi(Q_1, Q_2, Q_3, 0)\right]$ with
-   $Q = (1 + x^2 + \sigma^2,\ -2\chi\sigma x^2,\ x^2(1 + x^2))/\Delta$;
+   $Q = (1 + x^2 + \sigma^2,\ -2\chi\sigma x^2,\ x^2(1 + x^2))/\Delta$.
 3. the second-order deformation of the section:
    $A_t \mathrel{+}= \frac{j}{2\pi}\left[\Phi(\zeta_n, \zeta_b) - (b_c, 3b_s, -3b_c, -b_s)\right]$ with
 
@@ -243,7 +243,7 @@ field-component first, $H_{ijk} = \partial_j\partial_kB_i$.
 $H^c_{ijk} = H^c_{(ijk)}$, $H^c_{iik} = 0$. For 52521 the symmetry error is
 {{ db_external_hessian_symmetry }} and the trace {{ db_external_hessian_trace }} T/m², both
 set by the resolution of the total Hessian. It is packed as seven numbers
-$(xxx, xxy, xxz, xyy, xyz, yyy, yyz)$; `pack_symmetric_trace_free_rank3` and
+$(xxx, xxy, xxz, xyy, xyz, yyy, yyz)$, and `pack_symmetric_trace_free_rank3` and
 `unpack_symmetric_trace_free_rank3` in `nearax.plasma` are inverse to each other.
 `estimated_hessian_remainder` $=\max|H^p|(a/\ell')^2(1 + |\log(a/\ell')|)$, here
 {{ db_hessian_remainder }} T/m², is again an indicator, not a bound.

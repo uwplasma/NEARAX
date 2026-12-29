@@ -19,22 +19,22 @@ equation whose unknowns are the function $\sigma$ and the number $\iota$.
 ## Discretization and Newton solve
 
 The state vector has $n_\phi$ entries: $\iota$ in slot 0 and $\sigma(\varphi_j)$ for
-$j = 1,\dots,n_\phi-1$; slot 0 of $\sigma$ is replaced by the prescribed $\sigma_0$, which
+$j = 1,\dots,n_\phi-1$. Slot 0 of $\sigma$ is replaced by the prescribed $\sigma_0$, which
 removes the one redundant degree of freedom. The residual is the equation above at every
 grid point, with $d/d\varphi$ the spectral matrix $D_\varphi$.
 
 `solvers.dense_newton_root` solves it with damped Newton:
 
-1. start from $\iota = 0$, $\sigma = \sigma_0$;
-2. form the exact Jacobian with `jax.jacfwd` and solve for the full step;
+1. start from $\iota = 0$, $\sigma = \sigma_0$.
+2. form the exact Jacobian with `jax.jacfwd` and solve for the full step.
 3. halve the step (at most `max_backtracking_steps` times) until the infinity norm of the
-   residual decreases; only a decreasing step is accepted, so the returned iterate is the
-   best one seen, and a failed line search stops the iteration;
+   residual decreases. Only a decreasing step is accepted, so the returned iterate is the
+   best one seen, and a failed line search stops the iteration.
 4. stop when $\|F\|_\infty \le \max(\mathrm{atol}, \mathrm{rtol}\,\|F_0\|_\infty)$, when the
    step is below `step_tolerance`$\,(1 + \|x\|_\infty)$, or after `max_steps`.
 
 The defaults in {class}`~nearax.RootSolveOptions` are
-$\mathrm{atol} = \mathrm{rtol} = 10^{-13}$, 20 steps and 12 halvings; the QA example
+$\mathrm{atol} = \mathrm{rtol} = 10^{-13}$, 20 steps and 12 halvings. The QA example
 converges in {{ qa_newton_iterations }} steps. The {class}`~nearax.RootSolveReport` holds
 the initial and final residual, the tolerance used, the last step, the iteration and
 backtracking counts, `converged`, `finite`, `stagnated` and `line_search_failed`, and a
@@ -148,19 +148,19 @@ Omnigenity asks for $a = y \equiv \varphi - \pi/n_\mathrm{fp}$, which is not per
 $x = n_\mathrm{fp}\,y/\pi$, the ways of closing it are
 
 * `omn_method="non-zone"` {cite}`camachomata2022direct`:
-  $a = y - (\pi/n_\mathrm{fp})\,x^{2k+1}$, a small departure at every $\varphi$;
+  $a = y - (\pi/n_\mathrm{fp})\,x^{2k+1}$, a small departure at every $\varphi$.
 * `omn_method="buffer"` {cite}`plunk2019direct`: $a = y$ except within `delta` of the field
   maximum, where $a = y - \mathrm{sign}(y)(\pi/n_\mathrm{fp})(1 - 2u + 2u^3 - u^4)$ and $u$ is the
-  distance from the maximum divided by `delta`;
+  distance from the maximum divided by `delta`.
 * `omn_method="non-zone-smoother"` {cite}`camachomata2022direct`: the non-zone label with a second power,
   $a = y - (\pi/n_\mathrm{fp})\,(x^{2k+1} - \nu x^{2p+1})/(1 - \nu)$ with
-  $\nu = k(2k+1)/[p(2p+1)]$, so that $a''$ is continuous at the maximum;
-* `omn_method="simple-fourier"` {cite}`rodriguez2024near`: the $k$ sine modes
+  $\nu = k(2k+1)/[p(2p+1)]$, so that $a''$ is continuous at the maximum.
+* `omn_method="simple-fourier"` {cite}`rodriguez2025near`: the $k$ sine modes
   $a = \sum_{m=1}^{k} \frac{2(-1)^{m+1}}{m\,n_\mathrm{fp}}\binom{2k}{k+m}\binom{2k}{k}^{-1}\sin(m n_\mathrm{fp}y)$,
-  which give $a = y + O(y^{2k+1})$ at the minimum; the reference suggests $k = 5$;
+  which give $a = y + O(y^{2k+1})$ at the minimum. The reference suggests $k = 5$.
 * `omn_method="non-zone-fourier"`: the first five sine modes of the non-zone label. It is not
   omnigenous at the minimum, where $a' = 1.02$, 1.06, 1.13 and 1.29 for $k = 1$, 2, 3 and 5
-  instead of 1; `"simple-fourier"` has $a' = 1$;
+  instead of 1, whereas `"simple-fourier"` has $a' = 1$.
 * `omn_method="fourier"`: $a = \sum_m$ `label_svals[m]` $\sin(m n_\mathrm{fp}y)$, with required
   `label_svals` modes that can be optimized (`label_svals` is rejected for the other methods).
 
@@ -172,12 +172,12 @@ The field gradient needs a finer grid than $\iota$, because the torsion and $d/\
 near the curvature zero at the field maximum. For the one-period configuration of {cite:t}`jorge2022single`, the trace of `grad_B_axis`
 (which vanishes for an exact divergence-free field) is 6 % of its largest entry at $n_\phi = 151$,
 0.6 % at 301 and 0.06 % at 401, for smooth and non-smooth labels alike. That trace is a
-divergence diagnostic, not a bound on the full gradient error; for that one-period case,
+divergence diagnostic rather than a bound on the full gradient error. For that one-period case,
 $n_\phi = 301$ and 401 keep the trace ratio below 1 % and 0.1 %, respectively. Compare results on
 finer grids to verify gradient accuracy.
 The axis must be stellarator symmetric with simple curvature zeros and an integer helicity,
 and $d/\kappa$ must keep one sign. A violated condition or a failed solve raises
-`ValueError`; inside `jit`, `grad` or `vmap`, where nothing can be raised, $\iota$, $\sigma$ and
+`ValueError`. Inside `jit`, `grad`, or `vmap`, where nothing can be raised, $\iota$, $\sigma$, and
 their derivatives are NaN. Second order is not available for these fields. See {doc}`vmec` for
 their boundaries, {doc}`../user_guide/qi_smooth_methods` for smoothness trade-offs and
 caveats, and {doc}`../examples/16_first_order_qi`.
