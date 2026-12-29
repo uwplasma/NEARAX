@@ -101,8 +101,12 @@ _RULES: dict[str, _Rule] = {
         ("diagnostics enabled exact_condition_number b20 mercier", *_BL),
         ("singularity residuals qi_r2 multigrid pretty", *_BL),
         ("preset path json npz", lambda v: type(v) is str and bool(v), "a nonempty string"),
-        ("rc rs zc zs B0_vals d_svals label_svals X2c_vals qs_surfaces", *_FA),
-        ("ftol_array X2c_spline", _NUMS1, "an array of at least 1 finite numbers"),
+        ("rc rs zc zs qs_surfaces", *_FA),
+        (
+            "B0_vals d_svals label_svals X2c_vals ftol_array X2c_spline",
+            _NUMS1,
+            "a nonempty array of finite numbers",
+        ),
         ("ns_array niter_array", _seq(_int, 1), "an array of at least 1 integers"),
         (
             "B0_spline d_over_curvature_spline X2s_spline",
@@ -237,6 +241,9 @@ def _apply_cli(cfg: dict[str, Any], args: argparse.Namespace) -> None:
 
 
 def _preflight(cfg: dict[str, Any], source: Path | None) -> tuple[Path | None, Path | None]:
+    for a, b in (("B0_vals", "B0_spline"), ("X2c_vals", "X2c_spline"), ("X2s_vals", "X2s_spline")):
+        if a in cfg["eq"] and b in cfg["eq"]:
+            raise ValueError(f"Specify either {a} or {b}, not both")
     for sec, req in (("vmec", "path"), ("plasma", "formal_radius")):
         if _is_on(cfg, sec) and req not in cfg[sec]:
             raise ValueError(f"{sec}.{req} is required when [{sec}] is enabled")
@@ -384,7 +391,8 @@ def execute_config(cfg: dict[str, Any]) -> tuple[dict[str, Any], dict[str, np.nd
     if d.get("qi_r2"):
         res["qi_r2"] = _pick(
             nax.qi_second_order_diagnostics(sol),
-            "B20_qi_deviation_max B2c_qi_deviation_max B2s_qi_deviation_max turning_point_residual",
+            "B2c_qi_deviation_max turning_point_residual"
+            " B20_even_symmetry_error_max B2s_qi_odd_symmetry_error_max",
         )
     if _is_on(cfg, "field_jet"):
         jet = nax.total_field_jet(sol)

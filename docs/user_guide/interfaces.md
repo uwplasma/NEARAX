@@ -113,6 +113,7 @@ b20 = true
 mercier = true
 singularity = true
 residuals = true
+# For Qic r2/r3 cases, set qi_r2 = true for second-order QI diagnostics
 
 [field_jet]
 

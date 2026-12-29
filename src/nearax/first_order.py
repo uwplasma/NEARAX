@@ -21,8 +21,6 @@ from nearax.models import (
 from nearax.solvers import DEFAULT_ROOT_OPTIONS, RootSolveOptions, implicit_dense_root
 from nearax.spectral import _untwist, even_periodic_spline
 
-_even_spline = even_periodic_spline
-
 ArrayLike = Any
 
 
@@ -551,7 +549,7 @@ def Qic(
     nfp: int = 1,
     *,
     B0_vals: ArrayLike | None = None,
-    B0_spline: ArrayLike = (),
+    B0_spline: ArrayLike | None = None,
     d_svals: ArrayLike = (0.0,),
     d_over_curvature: ArrayLike = 0.0,
     d_over_curvature_spline: ArrayLike = (),
@@ -564,10 +562,10 @@ def Qic(
     sigma0: ArrayLike = 0.0,
     I2: ArrayLike = 0.0,
     p2: ArrayLike = 0.0,
-    X2c_vals: ArrayLike = (0.0,),
-    X2s_vals: ArrayLike = (0.0,),
-    X2c_spline: ArrayLike = (),
-    X2s_spline: ArrayLike = (),
+    X2c_vals: ArrayLike | None = None,
+    X2s_vals: ArrayLike | None = None,
+    X2c_spline: ArrayLike | None = None,
+    X2s_spline: ArrayLike | None = None,
     order: int | str = "r1",
     sG: int = 1,
     spsi: int = 1,
@@ -630,16 +628,37 @@ def Qic(
     if omn_method in QI_LABELS and omn_method != "fourier" and label_svals is not None:
         raise ValueError("label_svals is only used when omn_method='fourier'.")
     canonical_order = _normalize_order(order)
-    b0_spline_arr = jnp.asarray(B0_spline, dtype=float)
-    if B0_vals is None:
-        if b0_spline_arr.size == 0:
-            raise ValueError("At least one of B0_vals or B0_spline must be provided.")
-        B0_vals = (0.0,)
+    if B0_vals is not None and B0_spline is not None:
+        raise ValueError("Specify either B0_vals or B0_spline, not both.")
+    if B0_vals is None and B0_spline is None:
+        raise ValueError("One of B0_vals or B0_spline must be provided.")
+    if X2c_vals is not None and X2c_spline is not None:
+        raise ValueError("Specify either X2c_vals or X2c_spline, not both.")
+    if X2s_vals is not None and X2s_spline is not None:
+        raise ValueError("Specify either X2s_vals or X2s_spline, not both.")
+    if B0_spline is not None:
+        b0_sp = jnp.asarray(B0_spline, dtype=float)
+        if b0_sp.ndim != 1 or b0_sp.size < 2:
+            raise ValueError("B0_spline must be a 1D array of at least two knot values.")
+    else:
+        b0_sp = jnp.zeros(0, dtype=float)
+    if X2c_spline is not None:
+        x2c_sp = jnp.asarray(X2c_spline, dtype=float)
+        if x2c_sp.ndim != 1 or x2c_sp.size < 1:
+            raise ValueError("X2c_spline must be a nonempty 1D array of interior knot values.")
+    else:
+        x2c_sp = jnp.zeros(0, dtype=float)
+    if X2s_spline is not None:
+        x2s_sp = jnp.asarray(X2s_spline, dtype=float)
+        if x2s_sp.ndim != 1 or x2s_sp.size < 2:
+            raise ValueError("X2s_spline must be a 1D array of at least two knot values.")
+    else:
+        x2s_sp = jnp.zeros(0, dtype=float)
     arrays = {
         name: jnp.asarray(value, dtype=float)
         for name, value in dict(
-            B0_vals=B0_vals,
-            B0_spline=b0_spline_arr,
+            B0_vals=(0.0,) if B0_vals is None else B0_vals,
+            B0_spline=b0_sp,
             d_svals=d_svals,
             d_over_curvature=d_over_curvature,
             d_over_curvature_spline=d_over_curvature_spline,
@@ -649,26 +668,25 @@ def Qic(
             sigma0=sigma0,
             I2=I2,
             p2=p2,
-            X2c_vals=X2c_vals,
-            X2s_vals=X2s_vals,
-            X2c_spline=X2c_spline,
-            X2s_spline=X2s_spline,
+            X2c_vals=(0.0,) if X2c_vals is None else X2c_vals,
+            X2s_vals=(0.0,) if X2s_vals is None else X2s_vals,
+            X2c_spline=x2c_sp,
+            X2s_spline=x2s_sp,
         ).items()
     }
     for name in ("d_svals", "label_svals", "X2c_vals"):
-        if arrays[name].ndim != 1:
-            raise ValueError(f"{name} must be a one-dimensional array of sine modes.")
+        if arrays[name].ndim != 1 or arrays[name].size == 0:
+            raise ValueError(f"{name} must be a nonempty 1D array of sine modes.")
+    if arrays["B0_vals"].ndim != 1 or arrays["B0_vals"].size == 0:
+        raise ValueError("B0_vals must be a nonempty 1D array of cosine modes.")
     for name in ("k_second_order_SS", "delta", "sigma0", "I2", "p2"):
         if arrays[name].ndim != 0:
             raise ValueError(f"{name} must be a scalar.")
     for name in ("d_over_curvature", "X2s_vals"):
         if arrays[name].ndim > 1 or arrays[name].shape == (0,):
-            raise ValueError(f"{name} must be a scalar or an array of cosine modes.")
-    for name in ("B0_spline", "d_over_curvature_spline", "X2s_spline"):
-        if arrays[name].ndim != 1 or arrays[name].size == 1:
-            raise ValueError(f"{name} must hold at least two values.")
-    if arrays["X2c_spline"].ndim != 1:
-        raise ValueError("X2c_spline must be a one-dimensional array of interior knot values.")
+            raise ValueError(f"{name} must be a scalar or a nonempty 1D array of cosine modes.")
+    if arrays["d_over_curvature_spline"].ndim != 1 or arrays["d_over_curvature_spline"].size == 1:
+        raise ValueError("d_over_curvature_spline must be a 1D array of at least two knot values.")
     inputs = QiInputs(
         axis=_qi_axis(
             rc=rc, zs=zs, nfp=nfp, even_mode=inflection_modes[0], odd_mode=inflection_modes[1]

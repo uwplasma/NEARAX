@@ -5,12 +5,14 @@ Equation numbers below are theirs. Primes and ``D`` are derivatives in the Booze
 ``psi = Bbar r**2 / 2`` and ``lp = |G0| / B0``.
 """
 
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from nearax.models import LinearSolveReport, NearAxisSolution, SecondOrderData
 from nearax.solvers import (
@@ -313,6 +315,31 @@ def _qi_X2_profiles(first_order: NearAxisSolution) -> tuple[jax.Array, jax.Array
     return X2s, X2c
 
 
+def _qi_dB0_safe(B0: jax.Array, D: jax.Array) -> jax.Array:
+    """Return ``D @ B0``, rejecting degenerate flat ``B0`` and guarding AD denominators.
+
+    Second-order QI formulas assume a single magnetic well with simple turning
+    points at ``varphi = 0`` and ``varphi = pi / nfp`` (off the shifted grid).
+    """
+
+    dB0 = D @ B0
+    if not isinstance(dB0, jax.core.Tracer):
+        scale = max(float(np.max(np.abs(np.asarray(B0)))), 1.0)
+        dB0_np = np.abs(np.asarray(dB0))
+        if float(np.max(dB0_np)) <= 1e-12 * scale:
+            raise ValueError(
+                "Second-order QI formulas require a non-constant B0(varphi) with simple "
+                "turning points (B0' vanishes identically)."
+            )
+        if float(np.min(dB0_np)) <= 1e-14 * scale:
+            raise ValueError(
+                "B0'(varphi) vanishes on a grid node: second-order QI formulas assume simple "
+                "turning points at varphi = 0 and pi/nfp."
+            )
+    eps = 1e-14
+    return jnp.where(jnp.abs(dB0) > eps, dB0, jnp.where(dB0 >= 0, eps, -eps))
+
+
 def _qi_second_order_numerator(solution: NearAxisSolution) -> tuple[SimpleNamespace, jax.Array]:
     """Return prepared r2 terms and the numerator ``N(varphi) = B0 kappa X2c_qi``."""
 
@@ -320,28 +347,21 @@ def _qi_second_order_numerator(solution: NearAxisSolution) -> tuple[SimpleNamesp
         raise ValueError("Second-order QI construction requires a Qic solution.")
     e = _prepare_second_order(solution)
     B0 = e.B0
-    dB0 = e.D @ B0
+    dB0 = _qi_dB0_safe(B0, e.D)
     d = solution.qi.d
     alpha = solution.qi.alpha
     c2a, s2a = jnp.cos(2 * alpha), jnp.sin(2 * alpha)
     # B2c_qi = B0 * kappa * X2c_qi + B0 * (T2c cos 2a + T2s sin 2a)
-    # Setting B2c_qi = 0.25 * d/dvarphi (B0^2 d^2 / B0') = 0.5 B0 d^2 + 0.25 B0^2 (d^2 / B0')'
-    # cancels the 0.5 B0 d^2 part from T2c cos 2a + T2s sin 2a identically.
-    numerator = 0.25 * B0**2 * (e.D @ (d**2 / dB0)) + B0 * (
-        0.5 * d**2 - (e.T2c * c2a + e.T2s * s2a)
-    )
+    # Setting B2c_qi = 0.25 * d/dvarphi (B0^2 d^2 / B0') gives exact discrete agreement with
+    # qi_second_order_diagnostics on any grid size.
+    B2c_qi_target = 0.25 * (e.D @ (B0**2 * d**2 / dB0))
+    numerator = B2c_qi_target - B0 * (e.T2c * c2a + e.T2s * s2a)
     return e, numerator
 
 
-def qi_turning_point_consistency(solution: NearAxisSolution) -> tuple[jax.Array, jax.Array]:
-    """Evaluate the second-order QI turning-point regularity condition at ``varphi = 0, pi/nfp``.
-
-    Returns ``(values, residual)`` where ``values`` has shape ``(2,)`` and
-    ``residual = sum(values**2)``. Vanishing values ensure ``X2c_qi = N / (B0 kappa)``
-    is nonsingular across the curvature zeros.
-    """
-
-    _, numerator = _qi_second_order_numerator(solution)
+def _turning_point_values(
+    solution: NearAxisSolution, numerator: jax.Array
+) -> tuple[jax.Array, jax.Array]:
     period = 2 * jnp.pi / solution.inputs.axis.nfp
     phi0 = solution.geometry.samples.phi[0]
     targets = jnp.stack((-phi0, 0.5 * period - phi0))
@@ -349,18 +369,43 @@ def qi_turning_point_consistency(solution: NearAxisSolution) -> tuple[jax.Array,
     return values, jnp.sum(values**2)
 
 
+def qi_turning_point_consistency(solution: NearAxisSolution) -> tuple[jax.Array, jax.Array]:
+    """Evaluate the second-order QI turning-point regularity condition at ``varphi = 0, pi/nfp``.
+
+    Assumes simple turning points at ``varphi = 0`` and ``varphi = pi / nfp``.
+    Returns ``(values, residual)`` where ``values`` has shape ``(2,)`` and
+    ``residual = sum(values**2)``. Vanishing values ensure ``X2c_qi = N / (B0 kappa)``
+    is nonsingular across the curvature zeros.
+    """
+
+    _, numerator = _qi_second_order_numerator(solution)
+    return _turning_point_values(solution, numerator)
+
+
 def evaluate_qi_X2(
     solution: NearAxisSolution, *, X2s_qi: jax.Array | float = 0.0
 ) -> tuple[jax.Array, jax.Array]:
     """Analytically construct ``(X2c, X2s)`` satisfying the second-order QI ``B2c_qi`` condition.
 
-    Works on any first- or higher-order ``Qic`` solution whose turning-point
-    consistency residual is small. ``X2s_qi`` is the free even shaping profile in
-    the QI frame (scalar or grid array of length ``nphi``).
+    Assumes a single well with simple turning points at ``varphi = 0`` and
+    ``varphi = pi / nfp``. Emits a ``UserWarning`` when evaluated concretely on a
+    first-order solution with a large turning-point residual. ``X2s_qi`` is the
+    free even shaping profile in the QI frame (scalar or grid array of length ``nphi``).
     """
 
     e, numerator = _qi_second_order_numerator(solution)
-    X2c_qi = numerator / (e.B0 * e.kappa)
+    _, tp_residual = _turning_point_values(solution, numerator)
+    if not isinstance(tp_residual, jax.core.Tracer) and float(tp_residual) > 1e-4:
+        warnings.warn(
+            f"Large QI turning-point residual ({float(tp_residual):.3e}): analytical X2c "
+            "may be spiky near curvature zeros.",
+            UserWarning,
+            stacklevel=2,
+        )
+    denom = e.B0 * e.kappa
+    eps = 1e-14
+    safe_denom = jnp.where(jnp.abs(denom) > eps, denom, jnp.where(denom >= 0, eps, -eps))
+    X2c_qi = numerator / safe_denom
     X2s_qi_arr = jnp.broadcast_to(jnp.asarray(X2s_qi, dtype=X2c_qi.dtype), X2c_qi.shape)
     X2s, X2c = _untwist(X2s_qi_arr, X2c_qi, 2 * solution.qi.alpha)
     return X2c, X2s
@@ -375,13 +420,17 @@ def project_qi_X2_splines(
 ) -> tuple[jax.Array, jax.Array]:
     """Project the analytical QI ``(X2c, X2s)`` profiles onto periodic degree-7 spline knots.
 
+    Uses a rank-safe weighted least-squares solve (``jnp.linalg.lstsq``) and
+    requires ``1 <= n_knots_c <= nphi`` and ``2 <= n_knots_s <= nphi``.
     Returns ``(X2c_spline, X2s_spline)`` directly passable to :func:`nearax.Qic`.
     """
 
-    if not isinstance(n_knots_c, int) or isinstance(n_knots_c, bool) or n_knots_c < 1:
-        raise ValueError("n_knots_c must be an integer >= 1.")
-    if not isinstance(n_knots_s, int) or isinstance(n_knots_s, bool) or n_knots_s < 2:
-        raise ValueError("n_knots_s must be an integer >= 2.")
+    if solution.qi is None:
+        raise ValueError("Second-order QI construction requires a Qic solution.")
+    n_samples = int(solution.geometry.varphi.size)
+    for name, val, lo in (("n_knots_c", n_knots_c, 1), ("n_knots_s", n_knots_s, 2)):
+        if not isinstance(val, int) or isinstance(val, bool) or not (lo <= val <= n_samples):
+            raise ValueError(f"{name} must be an integer in [{lo}, {n_samples}].")
     X2c, X2s = evaluate_qi_X2(solution, X2s_qi=X2s_qi)
     nfp = solution.inputs.axis.nfp
     varphi = solution.geometry.varphi
@@ -393,12 +442,9 @@ def project_qi_X2_splines(
     basis_s = jax.jacfwd(lambda v: even_periodic_spline(v, varphi / knot_s))(
         jnp.zeros(n_knots_s, dtype=X2s.dtype)
     )
-    # Solve the normal equations for exact differentiable L2 spline projection.
-    weights = solution.geometry.d_varphi_d_phi
-    w_basis_c = basis_c * weights[:, None]
-    w_basis_s = basis_s * weights[:, None]
-    X2c_spline = jnp.linalg.solve(basis_c.T @ w_basis_c, w_basis_c.T @ X2c)
-    X2s_spline = jnp.linalg.solve(basis_s.T @ w_basis_s, w_basis_s.T @ X2s)
+    sqrt_w = jnp.sqrt(jnp.abs(solution.geometry.d_varphi_d_phi))
+    X2c_spline, *_ = jnp.linalg.lstsq(basis_c * sqrt_w[:, None], X2c * sqrt_w, rcond=None)
+    X2s_spline, *_ = jnp.linalg.lstsq(basis_s * sqrt_w[:, None], X2s * sqrt_w, rcond=None)
     return X2c_spline, X2s_spline
 
 

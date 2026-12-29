@@ -23,6 +23,7 @@ from nearax.models import (
 )
 from nearax.second_order import (
     MU0,
+    _qi_dB0_safe,
     _safe_sqrt,
     _solve_affine_B20_pair,
     qi_turning_point_consistency,
@@ -707,11 +708,14 @@ def optimize_B2c(
 
 
 def qi_second_order_diagnostics(solution: NearAxisSolution) -> QiSecondOrderDiagnostics:
-    """Evaluate second-order QI omnigenity deviations and turning-point consistency.
+    """Evaluate second-order QI omnigenity and stellarator-symmetry diagnostics.
 
     Rotates ``(B2c, B2s)`` into the QI angle frame ``theta - alpha`` and compares
-    ``B2c_qi`` against ``(1/4) d/dvarphi (B0^2 d^2 / B0')``, ``B20`` against even
-    parity, and ``B2s_qi`` against odd parity.
+    ``B2c_qi`` against ``(1/4) d/dvarphi (B0^2 d^2 / B0')`` (assuming simple
+    turning points at ``varphi = 0`` and ``pi / nfp``). ``B2c_qi_deviation`` and
+    ``turning_point_residual`` measure second-order QI omnigenity. The returned
+    ``B20_even_symmetry_error`` and ``B2s_qi_odd_symmetry_error`` are stellarator
+    symmetry and spectral resolution checks rather than omnigenity targets.
     """
 
     r2 = solution.second_order
@@ -724,28 +728,28 @@ def qi_second_order_diagnostics(solution: NearAxisSolution) -> QiSecondOrderDiag
     c2a, s2a = jnp.cos(2 * alpha), jnp.sin(2 * alpha)
     B2c_qi = r2.B2c * c2a + r2.B2s * s2a
     B2s_qi = r2.B2s * c2a - r2.B2c * s2a
-    dB0 = D @ B0
+    dB0 = _qi_dB0_safe(B0, D)
     B2c_qi_target = 0.25 * (D @ (B0**2 * d**2 / dB0))
+    B2c_qi_deviation = B2c_qi - B2c_qi_target
 
     period = 2 * jnp.pi / solution.inputs.axis.nfp
     phi = solution.geometry.samples.phi
     mirrored_offset = -(phi + phi[0])
     B20_mirror = fourier_interpolate(r2.B20, mirrored_offset, period=period)
     B2s_qi_mirror = fourier_interpolate(B2s_qi, mirrored_offset, period=period)
-    B20_even_deviation = r2.B20 - B20_mirror
-    B2c_qi_deviation = B2c_qi - B2c_qi_target
-    B2s_qi_deviation = B2s_qi + B2s_qi_mirror
+    B20_even_symmetry_error = r2.B20 - B20_mirror
+    B2s_qi_odd_symmetry_error = B2s_qi + B2s_qi_mirror
     tp_values, tp_residual = qi_turning_point_consistency(solution)
     return QiSecondOrderDiagnostics(
         B2c_qi=B2c_qi,
         B2s_qi=B2s_qi,
         B2c_qi_target=B2c_qi_target,
-        B20_even_deviation=B20_even_deviation,
         B2c_qi_deviation=B2c_qi_deviation,
-        B2s_qi_deviation=B2s_qi_deviation,
-        B20_qi_deviation_max=_largest(jnp.abs(B20_even_deviation)),
         B2c_qi_deviation_max=_largest(jnp.abs(B2c_qi_deviation)),
-        B2s_qi_deviation_max=_largest(jnp.abs(B2s_qi_deviation)),
         turning_point_values=tp_values,
         turning_point_residual=tp_residual,
+        B20_even_symmetry_error=B20_even_symmetry_error,
+        B20_even_symmetry_error_max=_largest(jnp.abs(B20_even_symmetry_error)),
+        B2s_qi_odd_symmetry_error=B2s_qi_odd_symmetry_error,
+        B2s_qi_odd_symmetry_error_max=_largest(jnp.abs(B2s_qi_odd_symmetry_error)),
     )

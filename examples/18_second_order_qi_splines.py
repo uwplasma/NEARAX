@@ -1,8 +1,10 @@
-"""Vacuum second- and third-order quasi-isodynamic configurations with periodic degree-7 splines.
+"""Vacuum second-order QI spline shaping and r2/r3 comparison.
 
-Demonstrates full spline QI (B0_spline, d_over_curvature_spline, X2c_spline, X2s_spline),
-analytical second-order QI shaping via evaluate_qi_X2 and project_qi_X2_splines, and VMEC
-export across nfp = 1, 2, and 3. Pair with ``nearax examples/18_second_order_qi_splines.toml``.
+Demonstrates periodic degree-7 spline profiles (B0_spline, d_over_curvature_spline,
+X2c_spline, X2s_spline), analytical second-order QI shaping via evaluate_qi_X2 and
+project_qi_X2_splines on an nfp = 1 axis with near-zero turning-point residual,
+VMEC export at order r3, and prescribed-X2 comparisons at nfp = 2 and 3.
+Pair with ``nearax examples/18_second_order_qi_splines.toml``.
 """
 
 from pathlib import Path
@@ -18,46 +20,58 @@ NPHI = 101
 VMEC_OUTPUT = Path("examples/output/input.qi_nfp1_vac_spline_r3")
 VMEC_RADIUS = 0.0125
 
-CASES = [
-    (
-        "nfp1_vac_spline",
-        dict(
-            rc=(1.0, 0.0, -0.37537291, 0.0, 0.06404308, 0.0, -0.00572616),
-            zs=(0.0, 0.0, -0.25548563, 0.0, 0.05035951, 0.0, -0.00445664),
-            nfp=1,
-            B0_spline=(1.16, 1.113137, 1.0, 0.886863, 0.84),
-            d_over_curvature_spline=(0.594653, 0.5609, 0.580037, 0.580613, 0.579437),
-            omn_method="non-zone-fourier",
-            k_buffer=1,
-            inflection_modes=(6, 1),
-            X2c_spline=(
-                2.531864,
-                2.263564,
-                0.56826,
-                0.474783,
-                0.418554,
-                0.009073,
-                -0.083857,
-                -0.680857,
-                0.517059,
-                -1.455744,
-            ),
-            X2s_spline=(
-                0.226411,
-                -1.456218,
-                -1.540196,
-                -0.699002,
-                -0.65676,
-                -0.399643,
-                0.145003,
-                0.338669,
-                0.043716,
-                0.056297,
-                0.271318,
-            ),
-            nphi=NPHI,
-        ),
-    ),
+NFP1_BASE = dict(
+    rc=(1.0, 0.0, -0.37537291, 0.0, 0.06404308, 0.0, -0.00572616),
+    zs=(0.0, 0.0, -0.25548563, 0.0, 0.05035951, 0.0, -0.00445664),
+    nfp=1,
+    B0_spline=(1.16, 1.113137, 1.0, 0.886863, 0.84),
+    d_over_curvature_spline=(0.594653, 0.5609, 0.580037, 0.580613, 0.579437),
+    omn_method="non-zone-fourier",
+    k_buffer=1,
+    inflection_modes=(6, 1),
+    nphi=NPHI,
+)
+
+# 1. Second-order QI shaping on the nfp = 1 axis via evaluate_qi_X2 and project_qi_X2_splines.
+sol_r1 = nax.Qic(**NFP1_BASE, order="r1")
+tp_vals, tp_res = nax.qi_turning_point_consistency(sol_r1)
+X2c_analytic, X2s_analytic = nax.evaluate_qi_X2(sol_r1)
+unshaped_r2 = nax.Qic(**NFP1_BASE, order="r2")
+qd_unshaped = nax.qi_second_order_diagnostics(unshaped_r2)
+
+print("Second-order QI shaping on nfp = 1 (vacuum, periodic degree-7 splines):")
+print(
+    f"  turning-point residual = {float(tp_res):.2e}, "
+    f"max|X2c_analytic| = {float(jnp.max(jnp.abs(X2c_analytic))):.2f}"
+)
+print(
+    f"  unshaped (X2 = 0)  B2c_qi_dev = {float(qd_unshaped.B2c_qi_deviation_max):.4f} "
+    f"(target max = {float(jnp.max(jnp.abs(qd_unshaped.B2c_qi_target))):.4f})"
+)
+
+sol_shaped_r3 = None
+for n_knots in (8, 16, 24):
+    xc_sp, xs_sp = nax.project_qi_X2_splines(sol_r1, n_knots_c=n_knots, n_knots_s=n_knots + 1)
+    sol_r2 = nax.Qic(**NFP1_BASE, X2c_spline=xc_sp, X2s_spline=xs_sp, order="r2")
+    sol_r3 = nax.Qic(**NFP1_BASE, X2c_spline=xc_sp, X2s_spline=xs_sp, order="r3")
+    qd = nax.qi_second_order_diagnostics(sol_r3)
+    r2_res = float(nax.second_order_residuals(sol_r2).maximum_absolute)
+    print(
+        f"  shaped ({n_knots:2d} knots)  iota={float(sol_r3.iota):+.5f} "
+        f"B2c_qi_dev={float(qd.B2c_qi_deviation_max):.4f} "
+        f"r_sing={float(sol_r3.r_singularity):.4f} r2_res={r2_res:.1e} "
+        f"flux_res={float(sol_r3.third_order.flux_constraint_residual):.1e}"
+    )
+    sol_shaped_r3 = sol_r3
+
+export = nax.to_vmec(
+    sol_shaped_r3, VMEC_OUTPUT, r=VMEC_RADIUS, ntheta=36, mpol=8, ntor=24, ntor_max=24
+)
+print("Exported shaped nfp = 1 r3 VMEC boundary:", export.path)
+print("Max R reconstruction error [m]:", float(export.boundary.maximum_R_reconstruction_error))
+
+# 2. First-order QI configurations with prescribed second-order shaping X2 (not second-order QI).
+PRESCRIBED_CASES = [
     (
         "nfp2_vac_fourier",
         dict(
@@ -92,22 +106,15 @@ CASES = [
     ),
 ]
 
-print("Solving vacuum QI configurations at order r2 and r3...")
-for name, kwargs in CASES:
+print("\nFirst-order QI with prescribed second-order shaping X2 (order r2/r3):")
+for name, kwargs in PRESCRIBED_CASES:
     sol_r2 = nax.Qic(**kwargs, order="r2")
     sol_r3 = nax.Qic(**kwargs, order="r3")
     r2_res = float(nax.second_order_residuals(sol_r2).maximum_absolute)
     qd = nax.qi_second_order_diagnostics(sol_r3)
     print(
         f"  {name:<18} iota={float(sol_r3.iota):+.5f} "
-        f"max_elong={float(jnp.max(sol_r3.elongation)):.2f} "
         f"r_sing={float(sol_r3.r_singularity):.4f} r2_res={r2_res:.1e} "
         f"flux_res={float(sol_r3.third_order.flux_constraint_residual):.1e} "
-        f"tp_res={float(qd.turning_point_residual):.1e}"
+        f"B2c_qi_dev={float(qd.B2c_qi_deviation_max):.2f}"
     )
-
-# Export the nfp=1 full-spline r3 solution to a VMEC fixed-boundary input file.
-sol_nfp1 = nax.Qic(**CASES[0][1], order="r3")
-export = nax.to_vmec(sol_nfp1, VMEC_OUTPUT, r=VMEC_RADIUS, ntheta=36, mpol=8, ntor=24, ntor_max=24)
-print("Exported VMEC boundary:", export.path)
-print("Max R reconstruction error [m]:", float(export.boundary.maximum_R_reconstruction_error))

@@ -133,38 +133,44 @@ def even_periodic_spline(values: ArrayLike, x: ArrayLike) -> jax.Array:
     """Even periodic degree-7 B-spline through ``values`` at ``x = 0, 1, ..., n - 1``.
 
     The half-period is ``n - 1`` and the full period is ``2 * (n - 1)``.
+    Accepts scalar, 1D, or arbitrary-shape ``x`` and reduces coordinates modulo
+    the full period before evaluation.
     """
 
     values = jnp.asarray(values, dtype=float)
     if values.ndim != 1 or values.size < 2:
         raise ValueError("even_periodic_spline requires a 1D array of at least two knot values.")
-    x = jnp.asarray(x, dtype=values.dtype)
+    x_arr = jnp.asarray(x, dtype=values.dtype)
+    period = float(2 * (values.size - 1))
     knots = np.arange(values.size, dtype=float)
-    images = 2 * (values.size - 1) * np.arange(-4, 5, dtype=float)
+    images = period * np.arange(-4, 5, dtype=float)
     centers = np.concatenate([knots[:, None] + images, images - knots[:, None]], axis=1)
 
     def basis(points: ArrayLike) -> jax.Array:
         pts = jnp.asarray(points, dtype=values.dtype)
         return _cardinal_b7(pts[:, None, None] - centers).sum(-1)
 
-    return basis(x) @ jnp.linalg.solve(basis(knots), values)
+    coeffs = jnp.linalg.solve(basis(knots), values)
+    flat = jnp.mod(jnp.reshape(x_arr, (-1,)), period)
+    return jnp.reshape(basis(flat) @ coeffs, x_arr.shape)
 
 
 def odd_periodic_spline(values: ArrayLike, x: ArrayLike) -> jax.Array:
     """Odd periodic degree-7 B-spline through ``values`` at ``x = 1, ..., m``.
 
     Vanishes identically at ``x = 0`` and ``x = m + 1`` (half-period ``m + 1``,
-    full period ``2 * (m + 1)``).
+    full period ``2 * (m + 1)``). Accepts scalar, 1D, or arbitrary-shape ``x``
+    and reduces coordinates modulo the full period before evaluation.
     """
 
     values = jnp.asarray(values, dtype=float)
     if values.ndim != 1 or values.size < 1:
         raise ValueError("odd_periodic_spline requires a 1D array of at least one knot value.")
-    x = jnp.asarray(x, dtype=values.dtype)
+    x_arr = jnp.asarray(x, dtype=values.dtype)
     m = values.size
-    half_period = m + 1
+    period = float(2 * (m + 1))
     knots = np.arange(1, m + 1, dtype=float)
-    images = 2 * half_period * np.arange(-4, 5, dtype=float)
+    images = period * np.arange(-4, 5, dtype=float)
     pos_centers = knots[:, None] + images
     neg_centers = images - knots[:, None]
 
@@ -174,4 +180,6 @@ def odd_periodic_spline(values: ArrayLike, x: ArrayLike) -> jax.Array:
             pts[:, None, None] - neg_centers
         ).sum(-1)
 
-    return basis(x) @ jnp.linalg.solve(basis(knots), values)
+    coeffs = jnp.linalg.solve(basis(knots), values)
+    flat = jnp.mod(jnp.reshape(x_arr, (-1,)), period)
+    return jnp.reshape(basis(flat) @ coeffs, x_arr.shape)

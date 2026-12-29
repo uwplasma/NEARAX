@@ -107,19 +107,26 @@ class FieldJet:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True)
 class QiSecondOrderDiagnostics:
-    """Second-order quasi-isodynamic omnigenity and turning-point consistency metrics."""
+    """Second-order QI omnigenity and stellarator-symmetry diagnostics.
+
+    ``B2c_qi_deviation`` (and its max) together with ``turning_point_residual``
+    measure second-order quasi-isodynamic omnigenity. ``B20_even_symmetry_error``
+    and ``B2s_qi_odd_symmetry_error`` are stellarator-symmetry and spectral
+    resolution checks (identically zero in the continuum limit for any
+    stellarator-symmetric ``Qic`` input).
+    """
 
     B2c_qi: jax.Array
     B2s_qi: jax.Array
     B2c_qi_target: jax.Array
-    B20_even_deviation: jax.Array
     B2c_qi_deviation: jax.Array
-    B2s_qi_deviation: jax.Array
-    B20_qi_deviation_max: jax.Array
     B2c_qi_deviation_max: jax.Array
-    B2s_qi_deviation_max: jax.Array
     turning_point_values: jax.Array
     turning_point_residual: jax.Array
+    B20_even_symmetry_error: jax.Array
+    B20_even_symmetry_error_max: jax.Array
+    B2s_qi_odd_symmetry_error: jax.Array
+    B2s_qi_odd_symmetry_error_max: jax.Array
 
 
 @jax.tree_util.register_dataclass
