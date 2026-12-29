@@ -93,17 +93,20 @@ summary to standard output.
 
 Structured TOML decks support the sections `[equilibrium]`, `[axis]`, `[qi]`,
 `[second_order]`, `[solver]`, `[optimize]`, `[diagnostics]`, `[field_jet]`, `[plasma]`,
-`[vmec]`, `[vmex]`, and `[output]`. Unknown keys, duplicate keys across sections, and
-mismatched types are rejected before tracing.
+`[vmec]`, `[vmex]`, and `[output]`. Unknown keys, duplicate keys across sections,
+mismatched types, and colliding output paths (including overwriting the input TOML file)
+are rejected before solving.
+
+Any present action table (`[optimize]`, `[field_jet]`, `[plasma]`, `[vmec]`, `[vmex]`)
+runs by default and can be turned off with `enabled = false`.
 
 ```toml
 [equilibrium]
 preset = "r2 section 5.3"
-order = "r3"
+order = "r2"
 nphi = 61
 
 [optimize]
-optimize_B2c = true
 
 [diagnostics]
 b20 = true
@@ -112,7 +115,6 @@ singularity = true
 residuals = true
 
 [field_jet]
-enabled = true
 
 [vmec]
 path = "input.case"
@@ -124,11 +126,16 @@ npz = "solution.npz"
 pretty = true
 ```
 
-When `[vmec]` is configured without an explicit `order`, second-order solutions are
-automatically upgraded via `solve_third_order` so exported boundaries include the
-third-order flux-surface correction. Run `nearax --list-presets` to print bundled paper
-presets, or invoke a preset directly from the command line:
+When `[vmec]` or `[vmex]` is configured without an explicit `order`, second-order
+solutions are automatically upgraded via `solve_third_order` so exported boundaries
+include the third-order flux-surface correction. When both `[vmec]` and `[vmex]` are
+enabled in the same run, they share one export order and disagreeing `order` values are
+rejected.
+
+Run `nearax --list-presets` to print bundled paper presets, or override any TOML key from
+the command line with repeatable `--set section.key=value` options (parsed as TOML, so
+negative numbers such as `--set equilibrium.p2=-6e5` and arrays work directly):
 
 ```bash
-nearax --preset "r2 section 5.1" --optimize-b2c --mercier --to-vmec input.qa --r 0.02
+nearax --preset "r2 section 5.1" --set equilibrium.p2=-6e5 --set diagnostics.mercier=true --to-vmec input.qa --r 0.02
 ```

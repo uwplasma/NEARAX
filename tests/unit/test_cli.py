@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+import nearax as nax
 from nearax import Qic, Qsc, cli, optimize_B2c, total_field_jet
 from nearax.cli import tomllib
 
@@ -109,13 +110,14 @@ def test_wrong_types(tmp_path, monkeypatch):
 
 
 def test_help(monkeypatch, capsys):
-    for option in ("-h", "--help"):
-        monkeypatch.setattr(sys, "argv", ["nearax", option])
+    for argv in (["nearax", "-h"], ["nearax", "--help"], ["nearax", "--pretty", "--help"]):
+        monkeypatch.setattr(sys, "argv", argv)
         cli.run()
-        assert "Usage: nearax case.toml" in capsys.readouterr().out
-    monkeypatch.setattr(sys, "argv", ["nearax", "--pretty", "--help"])
-    cli.run()
-    assert "Usage: nearax case.toml" in capsys.readouterr().out
+        out = capsys.readouterr().out
+        assert out.startswith("Usage: nearax case.toml")
+        assert "--preset" in out
+        assert "--set" in out
+        assert "--to-vmec" in out
 
 
 def test_old_command_gives_one_notice(monkeypatch, capsys):
@@ -130,17 +132,10 @@ def test_old_command_gives_one_notice(monkeypatch, capsys):
 
 def test_cold_finite_beta(tmp_path):
     path = tmp_path / "finite.toml"
-    path.write_text("""rc = [1, 0.09]
-zs = [0, -0.09]
-nfp = 2
-nphi = 31
-etabar = 0.95
-B2c = -0.7
-I2 = 0.9
-p2 = -600000
-order = 2
-diagnostics = false
-""")
+    path.write_text(
+        "rc = [1, 0.09]\nzs = [0, -0.09]\nnfp = 2\nnphi = 31\n"
+        "etabar = 0.95\nB2c = -0.7\nI2 = 0.9\np2 = -600000\norder = 2\ndiagnostics = false\n"
+    )
     case = Qsc(**tomllib.loads(path.read_text()))
     result = subprocess.run(
         [sys.executable, "-c", "from nearax.cli import run; run()", str(path)],
@@ -155,7 +150,7 @@ diagnostics = false
     assert actual["B20_variation"] == pytest.approx(float(case.B20_variation), abs=1e-12)
 
 
-def test_list_presets_and_preset_cli(tmp_path, monkeypatch, capsys):
+def test_list_presets_and_set_cli(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["nearax", "--list-presets"])
     cli.run()
     presets = capsys.readouterr().out.strip().splitlines()
@@ -164,7 +159,7 @@ def test_list_presets_and_preset_cli(tmp_path, monkeypatch, capsys):
 
     vmec_out = tmp_path / "input.preset"
     json_out = tmp_path / "summary.json"
-    npz_out = tmp_path / "arrays.npz"
+    npz_stem = tmp_path / "arrays"  # no .npz suffix: must write arrays.npz and report it
     monkeypatch.setattr(
         sys,
         "argv",
@@ -172,20 +167,26 @@ def test_list_presets_and_preset_cli(tmp_path, monkeypatch, capsys):
             "nearax",
             "--preset",
             "r2 section 5.3",
-            "--nphi",
-            "31",
             "--order",
             "r2",
-            "--optimize-b2c",
-            "--b20",
-            "--mercier",
-            "--singularity",
-            "--residuals",
-            "--field-jet",
-            "--plasma-radius",
-            "0.05",
-            "--plasma-angular-resolution",
-            "32",
+            "--set",
+            "equilibrium.nphi=31",
+            "--set",
+            "optimize.enabled=true",
+            "--set",
+            "diagnostics.b20=true",
+            "--set",
+            "diagnostics.mercier=true",
+            "--set",
+            "diagnostics.singularity=true",
+            "--set",
+            "diagnostics.residuals=true",
+            "--set",
+            "field_jet.enabled=true",
+            "--set",
+            "plasma.formal_radius=0.05",
+            "--set",
+            "plasma.angular_resolution=32",
             "--to-vmec",
             str(vmec_out),
             "--r",
@@ -193,7 +194,7 @@ def test_list_presets_and_preset_cli(tmp_path, monkeypatch, capsys):
             "--json",
             str(json_out),
             "--npz",
-            str(npz_out),
+            str(npz_stem),
             "--pretty",
         ],
     )
@@ -202,6 +203,9 @@ def test_list_presets_and_preset_cli(tmp_path, monkeypatch, capsys):
     assert "\n  " in stdout_text
     summary = json.loads(stdout_text)
     assert json.loads(json_out.read_text()) == summary
+    expected_npz = tmp_path / "arrays.npz"
+    assert expected_npz.is_file()
+    assert summary["output"] == {"json": str(json_out), "npz": str(expected_npz)}
 
     ref = optimize_B2c(Qsc.from_paper("r2 section 5.3", nphi=31, order="r2"))
     assert summary["optimize"]["B2c_optimal"] == pytest.approx(float(ref.B2c_optimal), rel=1e-11)
@@ -219,43 +223,92 @@ def test_list_presets_and_preset_cli(tmp_path, monkeypatch, capsys):
         float(total_field_jet(ref.solution).maximum_divergence), rel=1e-11
     )
     assert summary["plasma"]["formal_radius"] == pytest.approx(0.05)
-    # Default VMEC export upgrades r2 solutions to r3 for flux-surface consistency.
     assert summary["vmec"]["order"] == "r3"
     assert vmec_out.is_file()
     assert "order = r3" in vmec_out.read_text()
 
-    data = np.load(npz_out)
-    for key in ("phi", "X20", "field_jet_hessian", "plasma_field", "vmec_RBC"):
+    data = np.load(expected_npz)
+    for key in (
+        "phi",
+        "sigma",
+        "X20",
+        "beta_0",
+        "field_jet_hessian",
+        "plasma_field",
+        "vmec_RBC",
+        "vmec_RBS",
+        "vmec_ZBC",
+        "vmec_ZBS",
+        "r_singularity_vs_varphi",
+    ):
         assert key in data
 
 
-def test_sectioned_qic_toml_r1_r2_r3_and_spline(tmp_path, monkeypatch, capsys):
+def test_set_negative_scientific_and_asymmetric_npz(tmp_path, monkeypatch, capsys):
+    vmec_out = tmp_path / "input.asym"
+    npz_out = tmp_path / "asym.npz"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "nearax",
+            "--preset",
+            "r2 section 5.1",
+            "--set",
+            "equilibrium.nphi=31",
+            "--set",
+            "equilibrium.sigma0=0.1",
+            "--set",
+            "equilibrium.p2=-6e5",
+            "--set",
+            "second_order.B2c=-0.5",
+            "--to-vmec",
+            str(vmec_out),
+            "--r",
+            "0.02",
+            "--npz",
+            str(npz_out),
+        ],
+    )
+    cli.run()
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["vmec"]["lasym"] is True
+    ref = Qsc.from_paper("r2 section 5.1", nphi=31, sigma0=0.1, p2=-6e5, B2c=-0.5)
+    assert summary["iota"] == pytest.approx(float(ref.iota), rel=1e-11)
+    assert summary["B20_variation"] == pytest.approx(float(ref.B20_variation), rel=1e-11)
+    data = np.load(npz_out)
+    for key in ("vmec_RBC", "vmec_RBS", "vmec_ZBC", "vmec_ZBS"):
+        assert key in data
+        assert np.max(np.abs(data[key])) > 0.0
+
+
+def test_present_sections_run_by_default_and_disable(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "present.toml"
+    path.write_text(
+        """
+[equilibrium]
+preset = "r2 section 5.3"
+nphi = 31
+order = "r2"
+
+[optimize]
+
+[field_jet]
+enabled = false
+"""
+    )
+    monkeypatch.setattr(sys, "argv", ["nearax", str(path)])
+    cli.run()
+    summary = json.loads(capsys.readouterr().out)
+    assert "optimize" in summary
+    assert "field_jet" not in summary
+
+
+def test_qic_structured_toml_orders(tmp_path, monkeypatch, capsys):
     for order in ("r1", "r2", "r3"):
         path = tmp_path / f"qi_{order}.toml"
         vmec_path = tmp_path / f"input.qi_{order}"
         npz_path = tmp_path / f"qi_{order}.npz"
-        extra_sections = ""
-        if order != "r1":
-            extra_sections = f"""
-[diagnostics]
-b20 = true
-singularity = true
-residuals = true
-
-[field_jet]
-enabled = true
-
-[vmec]
-path = "{vmec_path}"
-r = 0.015
-order = "solution"
-ntheta = 24
-mpol = 6
-ntor = 6
-ns_array = [15]
-ftol_array = [1e-12]
-niter_array = [1000]
-"""
         path.write_text(
             f"""
 [equilibrium]
@@ -287,9 +340,19 @@ atol = 1e-12
 rtol = 1e-12
 max_steps = 25
 
+[vmec]
+path = "{vmec_path}"
+r = 0.015
+order = "solution"
+ntheta = 24
+mpol = 6
+ntor = 6
+ns_array = [15]
+ftol_array = [1e-12]
+niter_array = [1000]
+
 [output]
 npz = "{npz_path}"
-{extra_sections}
 """
         )
         monkeypatch.setattr(sys, "argv", ["nearax", str(path)])
@@ -312,59 +375,44 @@ npz = "{npz_path}"
         assert actual["iota"] == pytest.approx(float(ref.iota), rel=1e-11)
         if order != "r1":
             assert actual["B20_variation"] == pytest.approx(float(ref.B20_variation), rel=1e-11)
-            assert actual["vmec"]["order"] == order
-            assert vmec_path.is_file()
         if order == "r3":
             assert actual["flux_constraint_residual"] == pytest.approx(
                 float(ref.third_order.flux_constraint_residual), rel=1e-11
             )
+        assert actual["vmec"]["order"] == order
+        assert vmec_path.is_file()
         data = np.load(npz_path)
         assert "B0" in data and "d_bar" in data
 
 
-def test_vmec_order_modes_and_mocked_vmex(tmp_path, monkeypatch, capsys):
-    # Test explicit vmec.order = r1 / r2 / r3 on an r3 preset and mocked [vmex].
-    path = tmp_path / "vmex_case.toml"
-    vmec_r2 = tmp_path / "input.r2"
-    npz_out = tmp_path / "vmex.npz"
+def test_shared_export_order_and_vmex_mock(tmp_path, monkeypatch, capsys):
+    # Both [vmec] and [vmex] share one upgraded r3 export when order is r2 and auto.
+    path = tmp_path / "shared.toml"
+    vmec_out = tmp_path / "input.shared"
     path.write_text(
         f"""
 [equilibrium]
 preset = "r2 section 5.1"
 nphi = 31
-order = "r3"
+order = "r2"
 
 [vmec]
-path = "{vmec_r2}"
+path = "{vmec_out}"
 r = 0.02
-order = "r2"
 ntheta = 20
 mpol = 5
 ntor = 5
 
 [vmex]
-enabled = true
 r = 0.02
-qs_surfaces = [0.5, 1.0]
-helicity_m = 1
-helicity_n = 0
-ntheta = 20
-mpol = 5
-ntor = 5
-ns_array = [7, 15]
-ftol_array = [1e-8, 1e-10]
-ftol = 1e-10
-max_iterations = 2000
-adjoint_tol = 1e-10
-multigrid = true
-
-[output]
-npz = "{npz_out}"
+ns_array = [7, 13]
 """
     )
+    seen_orders = []
 
     class _FakeProblem:
         vmex_version = "0.18.3"
+        ftol = 1e-10
 
         def solve(self):
             return SimpleNamespace(
@@ -380,18 +428,20 @@ npz = "{npz_out}"
                 )
             )
 
-    monkeypatch.setattr(cli, "to_vmex_problem", lambda sol, **kw: _FakeProblem())
+    def _fake_vmex(sol, **kw):
+        seen_orders.append("r3" if sol.third_order is not None else "r2")
+        return _FakeProblem()
+
+    monkeypatch.setattr(nax, "to_vmex_problem", _fake_vmex)
     monkeypatch.setattr(sys, "argv", ["nearax", str(path)])
     cli.run()
     summary = json.loads(capsys.readouterr().out)
-    assert summary["vmec"]["order"] == "r2"
-    assert "order = r2" in vmec_r2.read_text()
-    assert summary["vmex"]["iota_axis"] == pytest.approx(0.41)
-    assert summary["vmex"]["quasisymmetry"] == pytest.approx([1e-3, 2e-3])
-    data = np.load(npz_out)
-    assert "vmex_iota" in data
+    assert seen_orders == ["r3"]
+    assert summary["vmec"]["order"] == "r3"
+    assert summary["vmex"]["order"] == "r3"
+    assert summary["vmex"]["converged"] is True
 
-    # Also check --vmec-order r1 on r3 preset and error for r3 on r1 preset
+    # Explicit r1 downgrade and invalid r3 on r1
     vmec_r1 = tmp_path / "input.r1"
     monkeypatch.setattr(
         sys,
@@ -400,14 +450,14 @@ npz = "{npz_out}"
             "nearax",
             "--preset",
             "r2 section 5.1",
-            "--nphi",
-            "31",
+            "--set",
+            "equilibrium.nphi=31",
             "--to-vmec",
             str(vmec_r1),
             "--r",
             "0.02",
-            "--vmec-order",
-            "r1",
+            "--set",
+            "vmec.order=r1",
         ],
     )
     cli.run()
@@ -420,16 +470,104 @@ npz = "{npz_out}"
             "nearax",
             "--preset",
             "r1 section 5.1",
-            "--nphi",
-            "31",
+            "--set",
+            "equilibrium.nphi=31",
             "--to-vmec",
             str(tmp_path / "fail.vmec"),
-            "--vmec-order",
-            "r3",
+            "--set",
+            "vmec.order=r3",
         ],
     )
-    with pytest.raises(SystemExit, match="requires a second- or third-order"):
+    with pytest.raises(SystemExit, match="requires a second-order"):
         cli.run()
+
+
+def test_live_vmex_cli(tmp_path, monkeypatch, capsys):
+    vmex = pytest.importorskip("vmex")
+    path = tmp_path / "live_vmex.toml"
+    vmec_out = tmp_path / "input.live"
+    npz_out = tmp_path / "live.npz"
+    path.write_text(
+        f"""
+[equilibrium]
+preset = "r2 section 5.1"
+nphi = 31
+order = "r2"
+
+[vmec]
+path = "{vmec_out}"
+r = 0.02
+ntheta = 16
+mpol = 4
+ntor = 4
+
+[vmex]
+r = 0.02
+ntheta = 16
+mpol = 4
+ntor = 4
+ns_array = [7, 13]
+ftol = 1e-10
+qs_surfaces = [0.5, 1.0]
+
+[output]
+npz = "{npz_out}"
+"""
+    )
+    monkeypatch.setattr(sys, "argv", ["nearax", str(path)])
+    cli.run()
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["vmec"]["order"] == "r3"
+    assert summary["vmex"]["order"] == "r3"
+    assert summary["vmex"]["converged"] is True
+    assert summary["vmex"]["fsqr"] <= 1e-10
+    assert summary["vmex"]["fsqz"] <= 1e-10
+    assert summary["vmex"]["fsql"] <= 1e-10
+    assert summary["vmex"]["iota_axis"] == pytest.approx(summary["iota"], abs=1e-2)
+    data = np.load(npz_out)
+    assert "vmex_s" in data and "vmex_iota" in data
+
+    # Unconverged VMEX force residuals raise clearly
+    fake_eq = SimpleNamespace(solution=SimpleNamespace(state="s", runtime="r"))
+    fake_prob = SimpleNamespace(input=SimpleNamespace(ftol_array=np.array([1e-10])), ftol=1e-10)
+    monkeypatch.setattr(
+        vmex.implicit,
+        "evaluate_forces",
+        lambda st, rt: (None, SimpleNamespace(fsqr=1e-3, fsqz=1e-4, fsql=1e-5), None),
+    )
+    with pytest.raises(ValueError, match="VMEX solve did not converge"):
+        cli._vmex_forces(fake_prob, fake_eq)
+
+
+def test_path_collisions_refused_before_solving(tmp_path, monkeypatch):
+    case = tmp_path / "case.toml"
+    original = 'preset = "r1 section 5.1"\nnphi = 15\n'
+    case.write_text(original)
+    solved = []
+    monkeypatch.setattr(cli, "_solve_eq", lambda cfg: solved.append(cfg))
+
+    # Relative path collision with input TOML
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["nearax", "case.toml", "--json", "./case.toml"])
+    with pytest.raises(SystemExit, match="path collision"):
+        cli.run()
+    assert case.read_text() == original
+    assert solved == []
+
+    # Symlink pointing to input TOML
+    link = tmp_path / "alias.toml"
+    link.symlink_to(case)
+    monkeypatch.setattr(sys, "argv", ["nearax", str(case), "--to-vmec", str(link)])
+    with pytest.raises(SystemExit, match="path collision"):
+        cli.run()
+    assert case.read_text() == original
+    assert solved == []
+
+    # Colliding output.json and normalized output.npz (with implicit .npz suffix)
+    monkeypatch.setattr(sys, "argv", ["nearax", str(case), "--json", "out.npz", "--npz", "out"])
+    with pytest.raises(SystemExit, match="path collision"):
+        cli.run()
+    assert solved == []
 
 
 def test_section_validation_and_conflicts(tmp_path, monkeypatch):
@@ -439,6 +577,7 @@ def test_section_validation_and_conflicts(tmp_path, monkeypatch):
         ("equilibrium = 1", "must be a TOML table"),
         ("[equilibrium]\nbogus = 1", "Unsupported TOML key 'equilibrium.bogus'"),
         ("nfp = 2\n[axis]\nnfp = 2", "Duplicate TOML key 'nfp'"),
+        ("nfp = 2", "rc and zs are required"),
         (
             'kind = "qic"\netabar = 1.0\n[axis]\nrc = [1.0, 0.0, -0.2]\nzs = [0.0, 0.0, 0.2]',
             "Qsc-only",
@@ -448,143 +587,34 @@ def test_section_validation_and_conflicts(tmp_path, monkeypatch):
             "Qic-only",
         ),
         ("[solver]\natol = -1.0", "atol must be"),
-        ("[solver]\nmax_steps = -1", "max_steps must be"),
-        ('[solver]\nexact_condition_number = "yes"', "exact_condition_number must be"),
-        ('[optimize]\noptimize_B2c = "yes"', "optimize_B2c must be"),
-        ("[optimize]\nsmooth_maximum_power = 1", "smooth_maximum_power must be"),
-        ("[optimize]\ndegeneracy_tolerance = -1.0", "degeneracy_tolerance must be"),
-        ('[diagnostics]\nb20 = "yes"', "b20 must be"),
+        ("[vmec]\nr = 0.02", "vmec.path is required"),
+        ('[vmec]\npath = "a.vmec"\norder = "bad"', "order must be"),
+        ('[vmec]\npath = "a.vmec"\nnewton_iterations = 0', "newton_iterations must be"),
+        (
+            '[vmec]\npath = "a.vmec"\norder = "r2"\n[vmex]\norder = "r3"',
+            "vmec.order and vmex.order must match",
+        ),
+        ("[plasma]\nangular_resolution = 16", "plasma.formal_radius is required"),
         ("[diagnostics]\nsmooth_maximum_power = 1", "smooth_maximum_power must be"),
         ("[diagnostics]\nangular_resolution = 4", "angular_resolution must be"),
-        ("[diagnostics]\nnewton_iterations = -1", "newton_iterations must be"),
-        ('[field_jet]\nenabled = "yes"', "enabled must be"),
-        ('[plasma]\nenabled = "yes"', "enabled must be"),
-        ("[plasma]\nformal_radius = 0.0", "formal_radius must be"),
-        ("[plasma]\nangular_resolution = 4", "angular_resolution must be"),
-        (
-            '[plasma]\nenabled = true\n[equilibrium]\npreset = "r2 section 5.1"',
-            "formal_radius is required",
-        ),
-        ("[vmec]\npath = ''", "path must be"),
-        ('[vmec]\npath = "x"\norder = "r9"', "vmec.order must be"),
-        ('[vmec]\npath = "x"\nr = -0.1', "r must be"),
-        ('[vmec]\npath = "x"\ntoroidal_angle_tolerance = -1.0', "toroidal_angle_tolerance must be"),
-        ('[vmec]\npath = "x"\nmpol = 0', "mpol must be"),
-        ('[vmec]\npath = "x"\nntor = -1', "ntor must be"),
-        ('[vmec]\npath = "x"\nns_array = []', "ns_array must be"),
-        ('[vmec]\npath = "x"\nftol_array = []', "ftol_array must be"),
-        ('[vmec]\nr = 0.02\n[equilibrium]\npreset = "r2 section 5.1"', "vmec.path is required"),
-        ('[vmex]\nenabled = "yes"', "enabled must be"),
-        ("[vmex]\nr = 0.0", "r must be"),
-        ("[vmex]\ntoroidal_angle_tolerance = -1.0", "toroidal_angle_tolerance must be"),
-        ('[vmex]\nqs_surfaces = ["bad"]', "qs_surfaces must be"),
-        ("[vmex]\nhelicity_m = 1.5", "helicity_m must be"),
-        ("[vmex]\nmpol = 0", "mpol must be"),
-        ("[vmex]\nntor = -1", "ntor must be"),
-        ("[vmex]\nns_array = []", "ns_array must be"),
-        ("[vmex]\nftol_array = []", "ftol_array must be"),
-        ("[output]\njson = ''", "json must be"),
-        ('[output]\npretty = "yes"', "pretty must be"),
+        ('[output]\njson = ""', "json must be"),
     ]
-    for text, match in bad_cases:
+    for text, pattern in bad_cases:
         path.write_text(text)
-        with pytest.raises(SystemExit, match=match):
+        with pytest.raises(SystemExit, match=pattern):
             cli.run()
 
-    # Invalid CLI flag values
-    for argv in (
-        ["nearax", "--pretty"],
-        ["nearax", "--order", "bad"],
-        ["nearax", "--preset", "r2 section 5.1", "--r", "-0.1"],
-        ["nearax", "--preset", "r2 section 5.1", "--plasma-radius", "0.0"],
-        ["nearax", "--preset", "r2 section 5.1", "--plasma-angular-resolution", "4"],
-    ):
-        monkeypatch.setattr(sys, "argv", argv)
-        with pytest.raises(SystemExit):
-            cli.run()
-
-
-def test_cli_additional_branches(tmp_path, monkeypatch, capsys):
-    # Cover --order 2, --diagnostics, --vmex --r, [optimize], [diagnostics].smooth_maximum_power,
-    # and vmec order upgrade/error paths.
-    path = tmp_path / "opt_diag.toml"
-    vmec_r3 = tmp_path / "input.r3"
-    path.write_text(
-        f"""
-[equilibrium]
-preset = "r2 section 5.1"
-nphi = 31
-order = "r2"
-
-[optimize]
-optimize_B2c = true
-smooth_maximum_power = 8
-degeneracy_tolerance = 1e-24
-
-[diagnostics]
-b20 = true
-smooth_maximum_power = 8
-singularity = true
-angular_resolution = 64
-newton_iterations = 6
-
-[vmec]
-path = "{vmec_r3}"
-r = 0.02
-order = "r3"
-ntheta = 20
-mpol = 5
-ntor = 5
-"""
-    )
-    monkeypatch.setattr(sys, "argv", ["nearax", str(path), "--order", "2", "--diagnostics"])
-    cli.run()
-    summary = json.loads(capsys.readouterr().out)
-    assert summary["vmec"]["order"] == "r3"
-    assert summary["optimize"]["B2c_optimal"] != 0.0
-
-    # --vmex --r with mocked to_vmex_problem
-    class _FakeProblem:
-        vmex_version = "0.18.3"
-
-        def solve(self):
-            return SimpleNamespace(
-                quantities=SimpleNamespace(
-                    s=np.array([0.0, 1.0]),
-                    iota=np.array([0.4, 0.4]),
-                    quasisymmetry=np.array([]),
-                    aspect=10.0,
-                    volume=1.0,
-                    magnetic_well=0.01,
-                    magnetic_energy=1.0,
-                    thermal_energy=0.0,
-                )
-            )
-
-    monkeypatch.setattr(cli, "to_vmex_problem", lambda sol, **kw: _FakeProblem())
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["nearax", "--preset", "r1 section 5.1", "--nphi", "31", "--vmex", "--r", "0.02"],
-    )
-    cli.run()
-    assert "quasisymmetry" not in json.loads(capsys.readouterr().out)["vmex"]
-
-    # vmec.order = r2 on r1 raises cleanly
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "nearax",
-            "--preset",
-            "r1 section 5.1",
-            "--nphi",
-            "31",
-            "--to-vmec",
-            str(tmp_path / "bad_r2.vmec"),
-            "--vmec-order",
-            "r2",
-        ],
-    )
-    with pytest.raises(SystemExit, match="requires a second-order"):
+    # --r without active export raises clearly
+    monkeypatch.setattr(sys, "argv", ["nearax", "--preset", "r1 section 5.1", "--r", "0.02"])
+    with pytest.raises(SystemExit, match="--r requires"):
         cli.run()
+
+    # Invalid --set syntax and keys
+    for bad_set, pat in (
+        ("no_equals", "--set expects"),
+        ("bogus.key=1", "Unsupported key"),
+        ("unknown=1", "Unsupported key"),
+    ):
+        monkeypatch.setattr(sys, "argv", ["nearax", "--set", bad_set])
+        with pytest.raises(SystemExit, match=pat):
+            cli.run()

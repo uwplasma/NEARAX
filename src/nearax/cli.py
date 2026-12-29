@@ -3,32 +3,19 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import math
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import jax
 import numpy as np
 
-from nearax import (
-    Qic,
-    Qsc,
-    RootSolveOptions,
-    b20_diagnostics,
-    mercier_diagnostics,
-    optimize_B2c,
-    plasma_field_on_axis,
-    plasma_gradient_on_axis,
-    plasma_hessian_on_axis,
-    second_order_residuals,
-    singularity_diagnostics,
-    solve_third_order,
-    to_vmec,
-    to_vmex_problem,
-    total_field_jet,
-)
+import nearax as nax
+from nearax import Qic, Qsc
 from nearax.first_order import _paper_inputs
 from nearax.models import QI_LABELS
 
@@ -38,931 +25,412 @@ except ModuleNotFoundError:  # Python 3.10
     import tomli as tomllib
 
 _USAGE = "Usage: nearax case.toml [options]"
-
-_SECTIONS = frozenset(
-    {
-        "equilibrium",
-        "axis",
-        "qi",
-        "second_order",
-        "solver",
-        "optimize",
-        "diagnostics",
-        "field_jet",
-        "plasma",
-        "vmec",
-        "vmex",
-        "output",
-    }
-)
-
-_AXIS_KEYS = frozenset({"rc", "rs", "zc", "zs", "nfp"})
-_COMMON_KEYS = frozenset({"nphi", "sG", "spsi", "order", "diagnostics", "sigma0", "I2", "p2"})
-_QSC_ONLY_KEYS = frozenset({"preset", "etabar", "B0", "B2c", "B2s"})
-_QIC_ONLY_KEYS = frozenset(
-    {
-        "B0_vals",
-        "d_svals",
-        "d_over_curvature",
-        "d_over_curvature_spline",
-        "k_second_order_SS",
-        "omn_method",
-        "k_buffer",
-        "p_buffer",
-        "label_svals",
-        "delta",
-        "inflection_modes",
-        "X2c_vals",
-        "X2s_vals",
-    }
-)
-_FLAT_KEYS = frozenset({"kind"}) | _AXIS_KEYS | _COMMON_KEYS | _QSC_ONLY_KEYS | _QIC_ONLY_KEYS
-
-_SECTION_KEYS: dict[str, frozenset[str]] = {
-    "equilibrium": frozenset(
-        {
-            "kind",
-            "preset",
-            "order",
-            "nphi",
-            "sG",
-            "spsi",
-            "etabar",
-            "B0",
-            "sigma0",
-            "I2",
-            "p2",
-            "diagnostics",
-        }
+_fs = lambda s: frozenset(s.split())  # noqa: E731
+_sig = lambda fn, drop="": frozenset(inspect.signature(fn).parameters) - _fs(drop)  # noqa: E731
+_VMEC_P, _VMEC_K = _sig(nax.VmecInputParameters), _sig(nax.to_vmec, "solution filename parameters")
+_VMEX_K, _OPT_K = _sig(nax.to_vmex_problem, "solution device"), _sig(nax.optimize_B2c, "solution")
+_PLASMA_K, _QSC_ONLY = _sig(nax.plasma_field_on_axis, "solution"), _fs("preset etabar B0 B2c B2s")
+_QIC_ONLY = _sig(Qic, "rc zs nfp sigma0 I2 p2 order sG spsi nphi diagnostics root_options")
+_EQ_SECS = _fs("equilibrium axis qi second_order")
+_SECTIONS: dict[str, frozenset[str]] = {
+    "equilibrium": _fs("kind preset etabar B0 nphi sG spsi order diagnostics sigma0 I2 p2"),
+    "axis": _fs("rc rs zc zs nfp"),
+    "qi": _QIC_ONLY,
+    "second_order": _fs("B2c B2s p2 I2 X2c_vals X2s_vals"),
+    "solver": _sig(nax.RootSolveOptions),
+    "optimize": _fs("enabled") | _OPT_K,
+    "diagnostics": _fs(
+        "b20 smooth_maximum_power mercier singularity"
+        " angular_resolution newton_iterations residuals"
     ),
-    "axis": _AXIS_KEYS,
-    "qi": _QIC_ONLY_KEYS,
-    "second_order": frozenset({"B2c", "B2s", "p2", "I2", "X2c_vals", "X2s_vals"}),
-    "solver": frozenset(
-        {
-            "atol",
-            "rtol",
-            "step_tolerance",
-            "max_steps",
-            "max_backtracking_steps",
-            "exact_condition_number",
-        }
-    ),
-    "optimize": frozenset({"optimize_B2c", "smooth_maximum_power", "degeneracy_tolerance"}),
-    "diagnostics": frozenset(
-        {
-            "b20",
-            "smooth_maximum_power",
-            "mercier",
-            "singularity",
-            "angular_resolution",
-            "newton_iterations",
-            "residuals",
-        }
-    ),
-    "field_jet": frozenset({"enabled"}),
-    "plasma": frozenset({"enabled", "formal_radius", "angular_resolution"}),
-    "vmec": frozenset(
-        {
-            "path",
-            "r",
-            "order",
-            "ntheta",
-            "mpol",
-            "ntor",
-            "ntor_max",
-            "newton_iterations",
-            "toroidal_angle_tolerance",
-            "coefficient_tolerance",
-            "delt",
-            "nstep",
-            "tcon0",
-            "ns_array",
-            "ftol_array",
-            "niter_array",
-        }
-    ),
-    "vmex": frozenset(
-        {
-            "enabled",
-            "r",
-            "qs_surfaces",
-            "helicity_m",
-            "helicity_n",
-            "ntheta",
-            "mpol",
-            "ntor",
-            "newton_iterations",
-            "toroidal_angle_tolerance",
-            "ns_array",
-            "ftol_array",
-            "ftol",
-            "max_iterations",
-            "adjoint_tol",
-            "multigrid",
-        }
-    ),
-    "output": frozenset({"json", "npz", "pretty"}),
+    "field_jet": _fs("enabled"),
+    "plasma": _fs("enabled") | _PLASMA_K,
+    "vmec": _fs("enabled path order") | _VMEC_K | _VMEC_P,
+    "vmex": _fs("enabled order") | _VMEX_K,
+    "output": _fs("json npz pretty"),
 }
+_FLAT_KEYS = _SECTIONS["equilibrium"] | _SECTIONS["axis"] | _QIC_ONLY | _QSC_ONLY
 
-_NUMBER_LIST_KEYS = frozenset(
-    {
-        "rc",
-        "rs",
-        "zc",
-        "zs",
-        "B0_vals",
-        "d_svals",
-        "label_svals",
-        "X2c_vals",
-        "d_over_curvature_spline",
-    }
+_num = lambda v: type(v) in (int, float) and math.isfinite(v)  # noqa: E731
+_int = lambda v: type(v) is int  # noqa: E731
+_ge = lambda f, lo: lambda v: f(v) and v >= lo  # noqa: E731
+_in = lambda *xs: lambda v: type(v) in {type(x) for x in xs} and v in xs  # noqa: E731
+_seq = lambda f, m=0, n=None: (  # noqa: E731
+    lambda v: isinstance(v, list) and len(v) >= m and n in (None, len(v)) and all(f(x) for x in v)
 )
-_SCALAR_OR_LIST_KEYS = frozenset({"d_over_curvature", "X2s_vals"})
-_INT_KEYS = frozenset({"nfp", "nphi", "sG", "spsi", "k_buffer", "p_buffer"})
-_NUMBER_KEYS = frozenset(
-    {"etabar", "sigma0", "B0", "I2", "B2s", "B2c", "p2", "k_second_order_SS", "delta"}
+_POS_INT = (_ge(_int, 1), "a positive integer")
+_EXP_ORDER = (_in("auto", "solution", "r1", "r2", "r3"), "export order")
+_NN = (_ge(_num, 0), "a nonnegative finite number")
+_N0 = (_ge(_int, 0), "a nonnegative integer")
+_FA, _NUMS1 = (_seq(_num), "an array of finite numbers"), _seq(_num, 1)
+_BL, _POS_NUM = (
+    (lambda v: type(v) is bool, "a boolean"),
+    (lambda v: _num(v) and v > 0, "a positive finite number"),
 )
+_RULES: dict[str, tuple[Any, str]] = {
+    k: (fn, desc)
+    for names, fn, desc in (
+        ("etabar sigma0 B0 I2 B2s B2c p2 k_second_order_SS delta", _num, "a finite number"),
+        ("r delt tcon0 ftol adjoint_tol formal_radius", *_POS_NUM),
+        ("atol rtol step_tolerance degeneracy_tolerance", *_NN),
+        ("toroidal_angle_tolerance coefficient_tolerance", *_NN),
+        ("nfp nphi sG spsi k_buffer p_buffer helicity_m helicity_n", _int, "an integer"),
+        ("ntheta mpol nstep max_iterations", *_POS_INT),
+        ("ntor ntor_max max_steps max_backtracking_steps newton_iterations", *_N0),
+        ("diagnostics enabled exact_condition_number b20 mercier", *_BL),
+        ("singularity residuals multigrid pretty", *_BL),
+        ("preset path json npz", lambda v: type(v) is str and bool(v), "a nonempty string"),
+        ("rc rs zc zs B0_vals d_svals label_svals X2c_vals qs_surfaces", *_FA),
+        ("ftol_array", _NUMS1, "an array of at least 1 finite numbers"),
+        ("ns_array niter_array", _seq(_int, 1), "an array of at least 1 integers"),
+        ("d_over_curvature_spline", _seq(_num, 2), "an array of at least 2 finite numbers"),
+        ("d_over_curvature X2s_vals", lambda v: _num(v) or _NUMS1(v), "a number or nonempty array"),
+        ("inflection_modes", _seq(_int, 2, 2), "an array of two integers"),
+        ("kind", _in("qsc", "qic"), "'qsc' or 'qic'"),
+        ("order", _in(1, 2, 3, "r1", "r2", "r3"), "1, 2, 3, 'r1', 'r2' or 'r3'"),
+        ("omn_method", _in(*QI_LABELS), ", ".join(sorted(QI_LABELS))),
+        ("smooth_maximum_power", _ge(_int, 2), "an integer >= 2"),
+        ("angular_resolution", _ge(_int, 8), "an integer >= 8"),
+    )
+    for k in names.split()
+}
+_F = {
+    "b20": "weighted_mean weighted_l2 smooth_maximum grid_maximum"
+    " peak_to_peak nonzero_fourier_norm fourier_tail_ratio",
+    "mercier": "d2_volume_d_psi2 DGeod_times_r2 DWell_times_r2 DMerc_times_r2",
+    "jet": "grad_grad_B_inverse_scale_length maximum_field_error maximum_gradient_error"
+    " maximum_divergence maximum_derivative_asymmetry maximum_divergence_gradient",
+    "vmec_b": "max_phi_residual=maximum_toroidal_angle_residual"
+    " max_R_error=maximum_R_reconstruction_error max_Z_error=maximum_Z_reconstruction_error",
+    "base": "phi varphi R0 Z0 curvature torsion sigma iota iotaN G0"
+    " X1c X1s Y1c Y1s elongation L_grad_B B_axis grad_B_axis",
+    "r2": "X20 X2c X2s Y20 Y2c Y2s Z20 Z2c Z2s B20 B2c B2s beta_0 beta_1c beta_1s G2",
+}
+_new_cfg = lambda: {"eq": {}, "present": set(), **{s: {} for s in _SECTIONS if s not in _EQ_SECS}}  # noqa: E731
+_is_on = lambda cfg, s: s in cfg["present"] and cfg[s].get("enabled", True)  # noqa: E731
+_sub = lambda m, ks: {k: m[k] for k in (ks.split() if isinstance(ks, str) else ks) if k in m}  # noqa: E731
+_pick = lambda obj, ws: {(p := w.split("="))[0]: float(getattr(obj, p[-1])) for w in ws.split()}  # noqa: E731
 
 
 def list_presets() -> list[str]:
     """Return sorted names of all bundled paper presets."""
-
     return sorted(_paper_inputs())
 
 
-def _is_bool(value: Any) -> bool:
-    return type(value) is bool
-
-
-def _is_int(value: Any) -> bool:
-    return type(value) is int
-
-
-def _number(value: Any) -> bool:
-    return type(value) in (int, float) and math.isfinite(value)
-
-
-def _number_list(value: Any, *, min_len: int = 0) -> bool:
-    return isinstance(value, list) and len(value) >= min_len and all(_number(v) for v in value)
-
-
-def _int_list(value: Any, *, min_len: int = 0) -> bool:
-    return isinstance(value, list) and len(value) >= min_len and all(_is_int(v) for v in value)
-
-
-def _validate_equilibrium_field(key: str, value: Any) -> None:
-    if key == "kind":
-        if type(value) is not str or value not in ("qsc", "qic"):
-            raise ValueError("kind must be 'qsc' or 'qic'")
-    elif key == "preset":
-        if type(value) is not str or not value:
-            raise ValueError("preset must be a nonempty string")
-    elif key in _NUMBER_LIST_KEYS:
-        min_len = 2 if key == "d_over_curvature_spline" else 0
-        if not _number_list(value, min_len=min_len):
-            suffix = " of at least 2 finite numbers" if min_len else " of finite numbers"
-            raise ValueError(f"{key} must be an array{suffix}")
-    elif key in _SCALAR_OR_LIST_KEYS:
-        if not (_number(value) or _number_list(value, min_len=1)):
-            raise ValueError(f"{key} must be a finite number or a nonempty array of finite numbers")
-    elif key in _INT_KEYS:
-        if not _is_int(value):
-            raise ValueError(f"{key} must be an integer")
-    elif key == "order":
-        if type(value) not in (int, str) or value not in (1, 2, 3, "r1", "r2", "r3"):
-            raise ValueError("order must be 1, 2, 3, 'r1', 'r2' or 'r3'")
-    elif key == "diagnostics":
-        if not _is_bool(value):
-            raise ValueError("diagnostics must be a boolean")
-    elif key == "omn_method":
-        if type(value) is not str or value not in QI_LABELS:
-            allowed = ", ".join(sorted(QI_LABELS))
-            raise ValueError(f"omn_method must be one of: {allowed}")
-    elif key == "inflection_modes":
-        if not (_int_list(value, min_len=2) and len(value) == 2):
-            raise ValueError("inflection_modes must be an array of two integers")
-    elif key in _NUMBER_KEYS:
-        if not _number(value):
-            raise ValueError(f"{key} must be a finite number")
+def _check(key: str, value: Any, sec: str | None = None) -> None:
+    if sec in ("vmec", "vmex") and key in ("order", "newton_iterations"):
+        ok, desc = _EXP_ORDER if key == "order" else _POS_INT
     else:
-        raise ValueError(f"Unsupported TOML key {key!r}. See the Python Qsc/Qic API.")
+        ok, desc = _RULES[key]
+    if not ok(value):
+        raise ValueError(f"{key} must be {desc}")
 
 
-def _validate_section(section: str, data: Any) -> dict[str, Any]:
-    if not isinstance(data, dict):
-        raise ValueError(f"[{section}] must be a TOML table")
-    allowed = _SECTION_KEYS[section]
-    unknown = sorted(set(data) - allowed)
-    if unknown:
-        raise ValueError(f"Unsupported TOML key '{section}.{unknown[0]}'")
-
-    if section in ("equilibrium", "axis", "qi", "second_order"):
-        for key, value in data.items():
-            _validate_equilibrium_field(key, value)
-        return dict(data)
-
-    if section == "solver":
-        for key, value in data.items():
-            if key in ("atol", "rtol", "step_tolerance"):
-                if not (_number(value) and value >= 0):
-                    raise ValueError(f"{key} must be a nonnegative finite number")
-            elif key in ("max_steps", "max_backtracking_steps"):
-                if not (_is_int(value) and value >= 0):
-                    raise ValueError(f"{key} must be a nonnegative integer")
-            elif key == "exact_condition_number":
-                if not _is_bool(value):
-                    raise ValueError("exact_condition_number must be a boolean")
-        return dict(data)
-
-    if section == "optimize":
-        for key, value in data.items():
-            if key == "optimize_B2c":
-                if not _is_bool(value):
-                    raise ValueError("optimize_B2c must be a boolean")
-            elif key == "smooth_maximum_power":
-                if not (_is_int(value) and value >= 2):
-                    raise ValueError("smooth_maximum_power must be an integer >= 2")
-            elif key == "degeneracy_tolerance":
-                if not (_number(value) and value >= 0):
-                    raise ValueError("degeneracy_tolerance must be a nonnegative finite number")
-        return dict(data)
-
-    if section == "diagnostics":
-        for key, value in data.items():
-            if key in ("b20", "mercier", "singularity", "residuals"):
-                if not _is_bool(value):
-                    raise ValueError(f"{key} must be a boolean")
-            elif key == "smooth_maximum_power":
-                if not (_is_int(value) and value >= 2):
-                    raise ValueError("smooth_maximum_power must be an integer >= 2")
-            elif key == "angular_resolution":
-                if not (_is_int(value) and value >= 8):
-                    raise ValueError("angular_resolution must be an integer >= 8")
-            elif key == "newton_iterations":
-                if not (_is_int(value) and value >= 0):
-                    raise ValueError("newton_iterations must be a nonnegative integer")
-        return dict(data)
-
-    if section == "field_jet":
-        if "enabled" in data and not _is_bool(data["enabled"]):
-            raise ValueError("enabled must be a boolean")
-        return dict(data)
-
-    if section == "plasma":
-        for key, value in data.items():
-            if key == "enabled":
-                if not _is_bool(value):
-                    raise ValueError("enabled must be a boolean")
-            elif key == "formal_radius":
-                if not (_number(value) and value > 0):
-                    raise ValueError("formal_radius must be a positive finite number")
-            elif key == "angular_resolution":
-                if not (_is_int(value) and value >= 8):
-                    raise ValueError("angular_resolution must be an integer >= 8")
-        return dict(data)
-
-    if section == "vmec":
-        for key, value in data.items():
-            if key == "path":
-                if type(value) is not str or not value:
-                    raise ValueError("path must be a nonempty string")
-            elif key == "order":
-                if type(value) is not str or value not in ("auto", "solution", "r1", "r2", "r3"):
-                    raise ValueError("vmec.order must be 'auto', 'solution', 'r1', 'r2', or 'r3'")
-            elif key in ("r", "delt", "tcon0"):
-                if not (_number(value) and value > 0):
-                    raise ValueError(f"{key} must be a positive finite number")
-            elif key in ("toroidal_angle_tolerance", "coefficient_tolerance"):
-                if not (_number(value) and value >= 0):
-                    raise ValueError(f"{key} must be a nonnegative finite number")
-            elif key in ("ntheta", "mpol", "newton_iterations", "nstep"):
-                if not (_is_int(value) and value >= 1):
-                    raise ValueError(f"{key} must be a positive integer")
-            elif key in ("ntor", "ntor_max"):
-                if not (_is_int(value) and value >= 0):
-                    raise ValueError(f"{key} must be a nonnegative integer")
-            elif key in ("ns_array", "niter_array"):
-                if not _int_list(value, min_len=1):
-                    raise ValueError(f"{key} must be a nonempty array of integers")
-            elif key == "ftol_array":
-                if not _number_list(value, min_len=1):
-                    raise ValueError("ftol_array must be a nonempty array of finite numbers")
-        return dict(data)
-
-    if section == "vmex":
-        for key, value in data.items():
-            if key in ("enabled", "multigrid"):
-                if not _is_bool(value):
-                    raise ValueError(f"{key} must be a boolean")
-            elif key in ("r", "ftol", "adjoint_tol"):
-                if not (_number(value) and value > 0):
-                    raise ValueError(f"{key} must be a positive finite number")
-            elif key == "toroidal_angle_tolerance":
-                if not (_number(value) and value >= 0):
-                    raise ValueError("toroidal_angle_tolerance must be a nonnegative finite number")
-            elif key == "qs_surfaces":
-                if not _number_list(value, min_len=0):
-                    raise ValueError("qs_surfaces must be an array of finite numbers")
-            elif key in ("helicity_m", "helicity_n"):
-                if not _is_int(value):
-                    raise ValueError(f"{key} must be an integer")
-            elif key in ("ntheta", "mpol", "newton_iterations", "max_iterations"):
-                if not (_is_int(value) and value >= 1):
-                    raise ValueError(f"{key} must be a positive integer")
-            elif key == "ntor":
-                if not (_is_int(value) and value >= 0):
-                    raise ValueError("ntor must be a nonnegative integer")
-            elif key == "ns_array":
-                if not _int_list(value, min_len=1):
-                    raise ValueError("ns_array must be a nonempty array of integers")
-            elif key == "ftol_array":
-                if not _number_list(value, min_len=1):
-                    raise ValueError("ftol_array must be a nonempty array of finite numbers")
-        return dict(data)
-
-    # output section
-    for key, value in data.items():
-        if key in ("json", "npz"):
-            if type(value) is not str or not value:
-                raise ValueError(f"{key} must be a nonempty string")
-        elif key == "pretty":
-            if not _is_bool(value):
-                raise ValueError("pretty must be a boolean")
-    return dict(data)
+def _save(arr: dict[str, np.ndarray], want: bool, obj: Any, names: str, pre: str = "") -> None:
+    if want and obj is not None:
+        arr.update({f"{pre}{k}": np.asarray(getattr(obj, k)) for k in names.split()})
 
 
-def _merge_equilibrium_fields(target: dict[str, Any], source: dict[str, Any]) -> None:
-    for key, value in source.items():
-        if key in target:
-            raise ValueError(f"Duplicate TOML key {key!r} across sections")
-        target[key] = value
+def _set_key(cfg: dict[str, Any], sec: str | None, key: str, val: Any, dup: bool = False) -> None:
+    _check(key, val, sec)
+    target = cfg["eq"] if sec is None or sec in _EQ_SECS else cfg[sec]
+    if dup and key in target:
+        raise ValueError(f"Duplicate TOML key {key!r} across sections")
+    if sec is not None:
+        cfg["present"].add(sec)
+    target[key] = val
 
 
 def parse_toml_config(raw: dict[str, Any]) -> dict[str, Any]:
     """Validate flat and sectioned TOML inputs into a normalized config dict."""
-
-    eq_fields: dict[str, Any] = {}
-    sections: dict[str, dict[str, Any]] = {}
-    has_qi_section = False
-
+    cfg = _new_cfg()
     for key, value in raw.items():
         if key in _SECTIONS and not (key == "diagnostics" and not isinstance(value, dict)):
-            validated = _validate_section(key, value)
-            if key in ("equilibrium", "axis", "qi", "second_order"):
-                if key == "qi":
-                    has_qi_section = True
-                _merge_equilibrium_fields(eq_fields, validated)
-            else:
-                sections[key] = validated
+            if not isinstance(value, dict):
+                raise ValueError(f"[{key}] must be a TOML table")
+            if unknown := sorted(set(value) - _SECTIONS[key]):
+                raise ValueError(f"Unsupported TOML key '{key}.{unknown[0]}'")
+            cfg["present"].add(key)
+            for subkey, subval in value.items():
+                _set_key(cfg, key, subkey, subval, dup=True)
         elif key in _FLAT_KEYS:
-            _validate_equilibrium_field(key, value)
-            _merge_equilibrium_fields(eq_fields, {key: value})
+            _set_key(cfg, None, key, value, dup=True)
         else:
             raise ValueError(f"Unsupported TOML key {key!r}. See the Python Qsc/Qic API.")
-
-    return {
-        "eq": eq_fields,
-        "has_qi_section": has_qi_section,
-        "solver": sections.get("solver", {}),
-        "optimize": sections.get("optimize", {}),
-        "diagnostics": sections.get("diagnostics", {}),
-        "field_jet": sections.get("field_jet", {}),
-        "plasma": sections.get("plasma", {}),
-        "vmec": sections.get("vmec", {}),
-        "vmex": sections.get("vmex", {}),
-        "output": sections.get("output", {}),
-    }
+    return cfg
 
 
-def _parse_order_arg(text: str) -> int | str:
-    if text in ("1", "2", "3"):
-        return int(text)
-    if text in ("r1", "r2", "r3"):
-        return text
-    raise argparse.ArgumentTypeError("order must be 1, 2, 3, 'r1', 'r2' or 'r3'")
+class _UsageFormatter(argparse.HelpFormatter):
+    def _format_usage(self, usage, actions, groups, prefix):
+        return super()._format_usage(usage, actions, groups, prefix or "Usage: ")
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="nearax",
-        usage="nearax case.toml [options]",
-        description=(
-            "Solve a near-axis Qsc or Qic case from a TOML file or bundled preset and print JSON."
-        ),
-        add_help=False,
-    )
-    parser.add_argument("-h", "--help", action="store_true", help="Show this help message and exit")
-    parser.add_argument("case", nargs="?", help="Path to a flat or sectioned TOML configuration")
-    parser.add_argument(
-        "--list-presets", action="store_true", help="List bundled Qsc.from_paper preset names"
-    )
-    parser.add_argument("--preset", help="Bundled Qsc.from_paper preset name")
-    parser.add_argument("--kind", choices=("qsc", "qic"), help="Equilibrium type (qsc or qic)")
-    parser.add_argument("--order", type=_parse_order_arg, help="Expansion order (r1, r2, r3)")
-    parser.add_argument("--nphi", type=int, help="Odd toroidal grid size per field period")
-    parser.add_argument("--etabar", type=float, help="First-order QS etabar")
-    parser.add_argument("--B0", type=float, help="On-axis magnetic field B0 [T]")
-    parser.add_argument("--sigma0", type=float, help="Initial sigma(0)")
-    parser.add_argument("--I2", type=float, help="Second-order toroidal current I2 [T/m]")
-    parser.add_argument("--p2", type=float, help="Second-order pressure gradient p2 [Pa/m^2]")
-    parser.add_argument("--B2c", type=float, help="Second-order QS B2c")
-    parser.add_argument("--B2s", type=float, help="Second-order QS B2s")
-    parser.add_argument("--omn-method", choices=sorted(QI_LABELS), help="QI label method")
-    parser.add_argument("--k-buffer", type=int, help="QI buffer/Fourier order k_buffer")
-    parser.add_argument("--p-buffer", type=int, help="QI non-zone-smoother power p_buffer")
-    parser.add_argument("--delta", type=float, help="QI buffer width delta")
-    parser.add_argument(
-        "--diagnostics", action="store_true", help="Attach full diagnostics during solve"
-    )
-    parser.add_argument("--b20", action="store_true", help="Include B20 diagnostics in JSON")
-    parser.add_argument("--mercier", action="store_true", help="Include Mercier diagnostics")
-    parser.add_argument(
-        "--singularity", action="store_true", help="Include detailed singularity diagnostics"
-    )
-    parser.add_argument(
-        "--residuals", action="store_true", help="Include second-order equation residuals"
-    )
-    parser.add_argument("--field-jet", action="store_true", help="Include total field-jet summary")
-    parser.add_argument(
-        "--plasma-radius", type=float, help="Compute on-axis plasma field split at formal radius"
-    )
-    parser.add_argument(
-        "--plasma-angular-resolution",
-        type=int,
-        default=None,
-        help="Angular resolution for plasma field split",
-    )
-    parser.add_argument(
-        "--optimize-b2c", action="store_true", help="Analytically eliminate B2c (QS r2/r3)"
-    )
-    parser.add_argument("--to-vmec", metavar="PATH", help="Write VMEC fixed-boundary input file")
-    parser.add_argument("--r", type=float, help="Boundary radius r [m] for VMEC or VMEX")
-    parser.add_argument(
-        "--vmec-order",
-        choices=("auto", "solution", "r1", "r2", "r3"),
-        help="Order used when exporting VMEC boundary (default: auto, uses r3 when available)",
-    )
-    parser.add_argument("--vmex", action="store_true", help="Solve fixed-boundary VMEX equilibrium")
-    parser.add_argument("--json", metavar="PATH", dest="json_path", help="Write JSON report file")
-    parser.add_argument("--npz", metavar="PATH", dest="npz_path", help="Write NPZ array archive")
-    parser.add_argument("--pretty", action="store_true", help="Pretty-print JSON output")
-    return parser
-
-
-def _apply_cli_overrides(config: dict[str, Any], args: argparse.Namespace) -> None:
-    eq = config["eq"]
-    for attr, key in (
-        ("preset", "preset"),
-        ("kind", "kind"),
-        ("order", "order"),
-        ("nphi", "nphi"),
-        ("etabar", "etabar"),
-        ("B0", "B0"),
-        ("sigma0", "sigma0"),
-        ("I2", "I2"),
-        ("p2", "p2"),
-        ("B2c", "B2c"),
-        ("B2s", "B2s"),
-        ("omn_method", "omn_method"),
-        ("k_buffer", "k_buffer"),
-        ("p_buffer", "p_buffer"),
-        ("delta", "delta"),
+def _apply_cli(cfg: dict[str, Any], args: argparse.Namespace) -> None:
+    for spec in args.set:
+        if "=" not in spec:
+            raise ValueError(f"--set expects [section.]key=value, got {spec!r}")
+        lhs, raw = (s.strip() for s in spec.split("=", 1))
+        try:
+            val: Any = tomllib.loads(f"v = {raw}")["v"]
+        except tomllib.TOMLDecodeError:
+            val = raw
+        sec, key = lhs.split(".", 1) if "." in lhs else (None, lhs)
+        if not (key in _SECTIONS.get(sec, ()) if sec is not None else key in _FLAT_KEYS):
+            raise ValueError(f"Unsupported key {lhs!r} in --set")
+        _set_key(cfg, sec, key, val)
+    order_v = int(args.order) if args.order in ("1", "2", "3") else args.order
+    for v, sec, key in (
+        (args.preset, None, "preset"),
+        (order_v, None, "order"),
+        (args.to_vmec, "vmec", "path"),
+        (True if args.to_vmec is not None else None, "vmec", "enabled"),
+        (True if args.vmex else None, "vmex", "enabled"),
+        (args.json_path, "output", "json"),
+        (args.npz_path, "output", "npz"),
+        (True if args.pretty else None, "output", "pretty"),
     ):
-        value = getattr(args, attr)
-        if value is not None:
-            _validate_equilibrium_field(key, value)
-            eq[key] = value
-    if args.diagnostics:
-        eq["diagnostics"] = True
-    if args.b20:
-        config["diagnostics"]["b20"] = True
-    if args.mercier:
-        config["diagnostics"]["mercier"] = True
-    if args.singularity:
-        config["diagnostics"]["singularity"] = True
-    if args.residuals:
-        config["diagnostics"]["residuals"] = True
-    if args.field_jet:
-        config["field_jet"]["enabled"] = True
-    if args.plasma_radius is not None:
-        if not (_number(args.plasma_radius) and args.plasma_radius > 0):
-            raise ValueError("formal_radius must be a positive finite number")
-        config["plasma"]["enabled"] = True
-        config["plasma"]["formal_radius"] = args.plasma_radius
-    if args.plasma_angular_resolution is not None:
-        if not (_is_int(args.plasma_angular_resolution) and args.plasma_angular_resolution >= 8):
-            raise ValueError("angular_resolution must be an integer >= 8")
-        config["plasma"]["angular_resolution"] = args.plasma_angular_resolution
-    if args.optimize_b2c:
-        config["optimize"]["optimize_B2c"] = True
-    if args.to_vmec is not None:
-        config["vmec"]["path"] = args.to_vmec
-    if args.vmec_order is not None:
-        config["vmec"]["order"] = args.vmec_order
-    if args.vmex:
-        config["vmex"]["enabled"] = True
+        if v is not None:
+            _set_key(cfg, sec, key, v)
     if args.r is not None:
-        if not (_number(args.r) and args.r > 0):
-            raise ValueError("r must be a positive finite number")
-        if config["vmec"].get("path"):
-            config["vmec"]["r"] = args.r
-        if config["vmex"].get("enabled"):
-            config["vmex"]["r"] = args.r
-    if args.json_path is not None:
-        config["output"]["json"] = args.json_path
-    if args.npz_path is not None:
-        config["output"]["npz"] = args.npz_path
-    if args.pretty:
-        config["output"]["pretty"] = True
+        _check("r", args.r, "vmec")
+        targets = [s for s in ("vmec", "vmex") if _is_on(cfg, s)]
+        if not targets:
+            raise ValueError("--r requires --to-vmec, --vmex, [vmec], or [vmex]")
+        for s in targets:
+            cfg[s]["r"] = args.r
 
 
-def _resolve_kind(config: dict[str, Any]) -> str:
-    eq = config["eq"]
-    has_qic_keys = config["has_qi_section"] or any(k in _QIC_ONLY_KEYS for k in eq)
-    kind = eq.get("kind")
-    if kind is None:
-        kind = "qic" if has_qic_keys else "qsc"
-    if kind == "qic":
-        bad = sorted(k for k in eq if k in _QSC_ONLY_KEYS or k in ("rs", "zc"))
-        if bad:
-            raise ValueError(f"Qsc-only key {bad[0]!r} cannot be used with kind='qic'")
-    else:
-        bad = sorted(k for k in eq if k in _QIC_ONLY_KEYS)
-        if bad:
-            raise ValueError(f"Qic-only key {bad[0]!r} cannot be used with kind='qsc'")
-    return kind
+def _preflight(cfg: dict[str, Any], source: Path | None) -> tuple[Path | None, Path | None]:
+    for sec, req in (("vmec", "path"), ("plasma", "formal_radius")):
+        if _is_on(cfg, sec) and req not in cfg[sec]:
+            raise ValueError(f"{sec}.{req} is required when [{sec}] is enabled")
+    vmec_on, vmex_on = _is_on(cfg, "vmec"), _is_on(cfg, "vmex")
+    o1, o2 = vmec_on and cfg["vmec"].get("order"), vmex_on and cfg["vmex"].get("order")
+    if o1 and o2 and o1 != o2:
+        raise ValueError("vmec.order and vmex.order must match when both are enabled")
+    j_raw, n_raw = cfg["output"].get("json"), cfg["output"].get("npz")
+    json_p = Path(j_raw) if j_raw else None
+    npz_p = Path(n_raw if n_raw.endswith(".npz") else f"{n_raw}.npz") if n_raw else None
+    seen: dict[Path, str] = {}
+    for label, p in (
+        ("input TOML", source),
+        ("vmec.path", Path(cfg["vmec"]["path"]) if vmec_on else None),
+        ("output.json", json_p),
+        ("output.npz", npz_p),
+    ):
+        if p is not None:
+            res = p.resolve()
+            if res in seen:
+                raise ValueError(f"Output path collision between {seen[res]} and {label}: {res}")
+            seen[res] = label
+    return json_p, npz_p
 
 
-def _collect_solution_arrays(solution: Any) -> dict[str, np.ndarray]:
-    arrays: dict[str, np.ndarray] = {
-        "phi": np.asarray(solution.phi),
-        "varphi": np.asarray(solution.varphi),
-        "R0": np.asarray(solution.R0),
-        "Z0": np.asarray(solution.Z0),
-        "curvature": np.asarray(solution.curvature),
-        "torsion": np.asarray(solution.torsion),
-        "sigma": np.asarray(solution.sigma),
-        "iota": np.asarray(solution.iota),
-        "iotaN": np.asarray(solution.iotaN),
-        "G0": np.asarray(solution.G0),
-        "X1c": np.asarray(solution.X1c),
-        "X1s": np.asarray(solution.X1s),
-        "Y1c": np.asarray(solution.Y1c),
-        "Y1s": np.asarray(solution.Y1s),
-        "elongation": np.asarray(solution.elongation),
-        "L_grad_B": np.asarray(solution.L_grad_B),
-        "B_axis": np.asarray(solution.B_axis),
-        "grad_B_axis": np.asarray(solution.grad_B_axis),
-    }
-    if getattr(solution, "qi", None) is not None:
-        arrays["B0"] = np.asarray(solution.qi.B0)
-        arrays["d"] = np.asarray(solution.qi.d)
-        arrays["d_bar"] = np.asarray(solution.qi.d_bar)
-        arrays["alpha"] = np.asarray(solution.qi.alpha)
-    if getattr(solution, "second_order", None) is not None:
-        r2 = solution.second_order
-        for name in (
-            "X20",
-            "X2c",
-            "X2s",
-            "Y20",
-            "Y2c",
-            "Y2s",
-            "Z20",
-            "Z2c",
-            "Z2s",
-            "B20",
-            "B2c",
-            "B2s",
-            "beta_0",
-            "beta_1c",
-            "beta_1s",
-            "G2",
-        ):
-            arrays[name] = np.asarray(getattr(r2, name))
-    if getattr(solution, "third_order", None) is not None:
-        r3 = solution.third_order
-        for name in ("flux_constraint_coefficient", "X3c1", "X3s1", "Y3c1", "Y3s1"):
-            arrays[name] = np.asarray(getattr(r3, name))
-    return arrays
+def _export_sol(sol: Any, cfg: dict[str, Any], vmec_on: bool, vmex_on: bool) -> tuple[Any, str]:
+    o = (vmec_on and cfg["vmec"].get("order")) or (vmex_on and cfg["vmex"].get("order")) or "auto"
+    r2, r3 = sol.second_order is not None, getattr(sol, "third_order", None) is not None
+    if o in ("r2", "r3") and not r2:
+        raise ValueError(f"export order={o!r} requires a second-order solution")
+    out = sol
+    if o in ("auto", "r3") and r2 and not r3:
+        out = nax.solve_third_order(sol)
+    elif o == "r2" and r3:
+        out = replace(sol, inputs=replace(sol.inputs, order=2), third_order=None)
+    elif o == "r1" and r2:
+        out = replace(sol, inputs=replace(sol.inputs, order=1), second_order=None, third_order=None)
+    tag = "r3" if getattr(out, "third_order", None) else ("r2" if out.second_order else "r1")
+    return out, tag
 
 
-def _vmec_solution_for_export(solution: Any, vmec_order: str) -> Any:
-    if vmec_order == "solution":
-        return solution
-    if vmec_order == "auto":
-        if getattr(solution, "second_order", None) is not None and (
-            getattr(solution, "third_order", None) is None
-        ):
-            return solve_third_order(solution)
-        return solution
-    if vmec_order == "r3":
-        if getattr(solution, "third_order", None) is not None:
-            return solution
-        if getattr(solution, "second_order", None) is None:
-            raise ValueError("vmec.order='r3' requires a second- or third-order solution")
-        return solve_third_order(solution)
-    if vmec_order == "r2":
-        if getattr(solution, "second_order", None) is None:
-            raise ValueError("vmec.order='r2' requires a second-order solution")
-        if getattr(solution, "third_order", None) is not None:
-            from dataclasses import replace
+def _vmex_forces(problem: Any, eq_vmex: Any) -> dict[str, Any]:
+    sol = getattr(eq_vmex, "solution", None)
+    state, runtime = getattr(sol, "state", None), getattr(sol, "runtime", None)
+    if state is None or runtime is None:
+        return {"converged": True}
+    import vmex
 
-            return replace(solution, inputs=replace(solution.inputs, order=2), third_order=None)
-        return solution
-    # r1
-    if getattr(solution, "second_order", None) is not None:
-        from dataclasses import replace
-
-        return replace(
-            solution, inputs=replace(solution.inputs, order=1), second_order=None, third_order=None
-        )
-    return solution
+    _, forces, _ = vmex.implicit.evaluate_forces(state, runtime)
+    fsq = _pick(forces, "fsqr fsqz fsql")
+    p_in = getattr(problem, "input", None)
+    tol = float(p_in.ftol_array[-1]) if p_in is not None else float(problem.ftol)
+    if not (math.isfinite(max(fsq.values())) and max(fsq.values()) <= tol):
+        raise ValueError(f"VMEX solve did not converge ({max(fsq.values()):.3e} > {tol:.3e})")
+    return {"converged": True, **fsq}
 
 
-def execute_config(config: dict[str, Any]) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
-    """Run the validated NEARAX configuration and return JSON summary and NPZ arrays."""
-
-    kind = _resolve_kind(config)
-    eq = dict(config["eq"])
-    eq.pop("kind", None)
+def _solve_eq(cfg: dict[str, Any]) -> Any:
+    eq = dict(cfg["eq"])
+    is_qi = "qi" in cfg["present"] or any(k in _QIC_ONLY for k in eq)
+    kind = eq.pop("kind", "qic" if is_qi else "qsc")
+    disallowed = (_QSC_ONLY | _fs("rs zc")) if kind == "qic" else _QIC_ONLY
+    if bad := sorted(k for k in eq if k in disallowed):
+        other = "Qsc" if kind == "qic" else "Qic"
+        raise ValueError(f"{other}-only key {bad[0]!r} cannot be used with kind={kind!r}")
     preset = eq.pop("preset", None)
-
+    if preset is None and ("rc" not in eq or "zs" not in eq):
+        raise ValueError("rc and zs are required")
     jax.config.update("jax_enable_x64", True)
-    solver_cfg = config["solver"]
-    if solver_cfg:
-        eq["root_options"] = RootSolveOptions(**solver_cfg)
-
-    if kind == "qic":
-        if "inflection_modes" in eq:
-            eq["inflection_modes"] = tuple(eq["inflection_modes"])
-        solution = Qic(**eq)
-    elif preset is not None:
-        solution = Qsc.from_paper(preset, **eq)
-    else:
-        solution = Qsc(**eq)
-
-    if not solution.root_report.converged:
+    if cfg["solver"]:
+        eq["root_options"] = nax.RootSolveOptions(**cfg["solver"])
+    if kind == "qic" and "inflection_modes" in eq:
+        eq["inflection_modes"] = tuple(eq["inflection_modes"])
+    sol = Qic(**eq) if kind == "qic" else (Qsc.from_paper(preset, **eq) if preset else Qsc(**eq))
+    if not sol.root_report.converged:
         raise ValueError("Sigma solve did not converge")
-    if solution.second_order is not None:
-        if not solution.linear_report.converged:
-            raise ValueError("Second-order solve did not converge")
-        beta1_report = getattr(solution.second_order, "beta_1_report", None)
-        if beta1_report is not None and not beta1_report.converged:
-            raise ValueError("Second-order beta_1 solve did not converge")
+    if sol.second_order is not None and not sol.linear_report.converged:
+        raise ValueError("Second-order solve did not converge")
+    if (b1 := getattr(sol.second_order, "beta_1_report", None)) is not None and not b1.converged:
+        raise ValueError("Second-order beta_1 solve did not converge")
+    return sol
 
-    opt_cfg = config["optimize"]
-    opt_result = None
-    if opt_cfg.get("optimize_B2c", False):
-        opt_kwargs = {k: v for k, v in opt_cfg.items() if k != "optimize_B2c"}
-        opt_result = optimize_B2c(solution, **opt_kwargs)
-        solution = opt_result.solution
 
-    result: dict[str, Any] = {
-        "iota": float(solution.iota),
-        "axis_length": float(solution.axis_length),
-        "max_elongation": float(solution.elongation.max()),
-        "sigma_residual": float(solution.root_report.residual_norm),
+def execute_config(cfg: dict[str, Any]) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
+    """Run a validated NEARAX configuration and return JSON summary and NPZ arrays."""
+    _preflight(cfg, None)
+    sol, opt = _solve_eq(cfg), None
+    if _is_on(cfg, "optimize"):
+        opt = nax.optimize_B2c(sol, **_sub(cfg["optimize"], _OPT_K))
+        sol = opt.solution
+    res: dict[str, Any] = {
+        **_pick(sol, "iota axis_length"),
+        "max_elongation": float(sol.elongation.max()),
+        "sigma_residual": float(sol.root_report.residual_norm),
     }
-    if solution.second_order is not None:
-        result["B20_variation"] = float(solution.B20_variation)
-        result["r_singularity"] = float(solution.r_singularity)
-    if getattr(solution, "third_order", None) is not None:
-        result["flux_constraint_residual"] = float(solution.third_order.flux_constraint_residual)
-
-    arrays: dict[str, np.ndarray] = {}
-    want_npz = bool(config["output"].get("npz"))
-    if want_npz:
-        arrays.update(_collect_solution_arrays(solution))
-
-    if opt_result is not None:
-        result["optimize"] = {
-            "B2c_optimal": float(opt_result.B2c_optimal),
-            "weighted_l2": float(opt_result.diagnostics.weighted_l2),
-            "smooth_maximum": float(opt_result.diagnostics.smooth_maximum),
-            "degenerate": bool(opt_result.degenerate),
+    if sol.second_order is not None:
+        res.update(_pick(sol, "B20_variation r_singularity"))
+    if getattr(sol, "third_order", None) is not None:
+        res["flux_constraint_residual"] = float(sol.third_order.flux_constraint_residual)
+    want, arr = bool(cfg["output"].get("npz")), {}
+    for obj, ns in (
+        (sol, _F["base"]),
+        (getattr(sol, "qi", None), "B0 d d_bar alpha"),
+        (sol.second_order, _F["r2"]),
+        (getattr(sol, "third_order", None), "flux_constraint_coefficient X3c1 X3s1 Y3c1 Y3s1"),
+    ):
+        _save(arr, want, obj, ns)
+    if opt is not None:
+        res["optimize"] = {
+            "B2c_optimal": float(opt.B2c_optimal),
+            **_pick(opt.diagnostics, "weighted_l2 smooth_maximum"),
+            "degenerate": bool(opt.degenerate),
         }
-
-    diag_cfg = config["diagnostics"]
-    if diag_cfg.get("b20", False):
-        b20_kwargs = {}
-        if "smooth_maximum_power" in diag_cfg:
-            b20_kwargs["smooth_maximum_power"] = diag_cfg["smooth_maximum_power"]
-        b20 = b20_diagnostics(solution, **b20_kwargs)
-        result["b20"] = {
-            "weighted_mean": float(b20.weighted_mean),
-            "weighted_l2": float(b20.weighted_l2),
-            "smooth_maximum": float(b20.smooth_maximum),
-            "grid_maximum": float(b20.grid_maximum),
-            "peak_to_peak": float(b20.peak_to_peak),
-            "nonzero_fourier_norm": float(b20.nonzero_fourier_norm),
-            "fourier_tail_ratio": float(b20.fourier_tail_ratio),
-        }
-
-    if diag_cfg.get("mercier", False):
-        mercier = mercier_diagnostics(solution)
-        result["mercier"] = {
-            "d2_volume_d_psi2": float(mercier.d2_volume_d_psi2),
-            "DGeod_times_r2": float(mercier.DGeod_times_r2),
-            "DWell_times_r2": float(mercier.DWell_times_r2),
-            "DMerc_times_r2": float(mercier.DMerc_times_r2),
-        }
-
-    if diag_cfg.get("singularity", False):
-        sing_kwargs = {
-            k: diag_cfg[k] for k in ("angular_resolution", "newton_iterations") if k in diag_cfg
-        }
-        sing = singularity_diagnostics(solution, **sing_kwargs)
-        result["singularity"] = {
-            "r_singularity": float(sing.r_singularity),
-            "maximum_residual_norm": float(sing.maximum_residual_norm),
-        }
-        if want_npz:
-            arrays["r_singularity_vs_varphi"] = np.asarray(sing.r_singularity_vs_varphi)
-            arrays["theta_singularity_vs_varphi"] = np.asarray(sing.theta_singularity_vs_varphi)
-
-    if diag_cfg.get("residuals", False):
-        residuals = second_order_residuals(solution)
-        result["second_order_max_residual"] = float(residuals.maximum_absolute)
-
-    if config["field_jet"].get("enabled", False):
-        jet = total_field_jet(solution)
-        result["field_jet"] = {
+    d = cfg["diagnostics"]
+    if d.get("b20"):
+        res["b20"] = _pick(nax.b20_diagnostics(sol, **_sub(d, "smooth_maximum_power")), _F["b20"])
+    if d.get("mercier"):
+        res["mercier"] = _pick(nax.mercier_diagnostics(sol), _F["mercier"])
+    if d.get("singularity"):
+        sing = nax.singularity_diagnostics(sol, **_sub(d, "angular_resolution newton_iterations"))
+        res["singularity"] = _pick(sing, "r_singularity maximum_residual_norm")
+        _save(arr, want, sing, "r_singularity_vs_varphi theta_singularity_vs_varphi")
+    if d.get("residuals"):
+        res["second_order_max_residual"] = float(nax.second_order_residuals(sol).maximum_absolute)
+    if _is_on(cfg, "field_jet"):
+        jet = nax.total_field_jet(sol)
+        res["field_jet"] = {
             "L_grad_grad_B_min": float(np.min(np.asarray(jet.L_grad_grad_B))),
-            "grad_grad_B_inverse_scale_length": float(jet.grad_grad_B_inverse_scale_length),
-            "maximum_field_error": float(jet.maximum_field_error),
-            "maximum_gradient_error": float(jet.maximum_gradient_error),
-            "maximum_divergence": float(jet.maximum_divergence),
-            "maximum_derivative_asymmetry": float(jet.maximum_derivative_asymmetry),
-            "maximum_divergence_gradient": float(jet.maximum_divergence_gradient),
+            **_pick(jet, _F["jet"]),
         }
-        if want_npz:
-            arrays["field_jet_hessian"] = np.asarray(jet.hessian)
-            arrays["field_jet_hessian_frenet"] = np.asarray(jet.hessian_frenet)
-            arrays["L_grad_grad_B"] = np.asarray(jet.L_grad_grad_B)
-
-    plasma_cfg = config["plasma"]
-    if plasma_cfg.get("enabled", False):
-        if "formal_radius" not in plasma_cfg:
-            raise ValueError("plasma.formal_radius is required when plasma.enabled is true")
-        p_kwargs: dict[str, Any] = {"formal_radius": plasma_cfg["formal_radius"]}
-        if "angular_resolution" in plasma_cfg:
-            p_kwargs["angular_resolution"] = plasma_cfg["angular_resolution"]
-        p_field = plasma_field_on_axis(solution, **p_kwargs)
-        p_grad = plasma_gradient_on_axis(solution, **p_kwargs)
-        p_hess = plasma_hessian_on_axis(solution, **p_kwargs)
-        result["plasma"] = {
-            "formal_radius": float(plasma_cfg["formal_radius"]),
-            "enclosed_toroidal_current": float(p_field.current_source.enclosed_toroidal_current),
-            "max_plasma_field": float(np.max(np.linalg.norm(np.asarray(p_field.field), axis=-1))),
-            "maximum_divergence": float(p_grad.maximum_divergence),
-            "maximum_ampere_error": float(p_grad.maximum_ampere_error),
-            "maximum_hessian_asymmetry": float(p_hess.maximum_derivative_asymmetry),
+        _save(arr, want, jet, "hessian hessian_frenet", "field_jet_")
+        _save(arr, want, jet, "L_grad_grad_B")
+    if _is_on(cfg, "plasma"):
+        pkw = _sub(cfg["plasma"], _PLASMA_K)
+        pf = nax.plasma_field_on_axis(sol, **pkw)
+        pg = nax.plasma_gradient_on_axis(sol, **pkw)
+        ph = nax.plasma_hessian_on_axis(sol, **pkw)
+        res["plasma"] = {
+            "formal_radius": float(cfg["plasma"]["formal_radius"]),
+            "enclosed_toroidal_current": float(pf.current_source.enclosed_toroidal_current),
+            "max_plasma_field": float(np.max(np.linalg.norm(np.asarray(pf.field), axis=-1))),
+            **_pick(pg, "maximum_divergence maximum_ampere_error"),
+            "maximum_hessian_asymmetry": float(ph.maximum_derivative_asymmetry),
         }
-        if want_npz:
-            arrays["plasma_field"] = np.asarray(p_field.field)
-            arrays["plasma_gradient"] = np.asarray(p_grad.gradient)
-            arrays["plasma_hessian"] = np.asarray(p_hess.hessian)
-
-    vmec_cfg = config["vmec"]
-    if vmec_cfg:
-        if "path" not in vmec_cfg:
-            raise ValueError("vmec.path is required when [vmec] is configured")
-        vmec_order = vmec_cfg.get("order", "auto")
-        export_solution = _vmec_solution_for_export(solution, vmec_order)
-        param_keys = ("delt", "nstep", "tcon0", "ns_array", "ftol_array", "niter_array")
-        vmec_params = {k: vmec_cfg[k] for k in param_keys if k in vmec_cfg}
-        export_kwargs = {
-            k: vmec_cfg[k]
-            for k in (
-                "r",
-                "ntheta",
-                "mpol",
-                "ntor",
-                "ntor_max",
-                "newton_iterations",
-                "toroidal_angle_tolerance",
-                "coefficient_tolerance",
-            )
-            if k in vmec_cfg
+        for obj, k in ((pf, "field"), (pg, "gradient"), (ph, "hessian")):
+            _save(arr, want, obj, k, "plasma_")
+    vmec_on, vmex_on = _is_on(cfg, "vmec"), _is_on(cfg, "vmex")
+    exp_sol, exp_order = _export_sol(sol, cfg, vmec_on, vmex_on) if vmec_on | vmex_on else (sol, "")
+    if vmec_on:
+        vcfg = cfg["vmec"]
+        vkw = _sub(vcfg, _VMEC_K)
+        if vp := _sub(vcfg, _VMEC_P):
+            vkw["parameters"] = vp
+        exp = nax.to_vmec(exp_sol, vcfg["path"], **vkw)
+        res["vmec"] = {
+            "path": str(exp.path),
+            "order": exp_order,
+            "lasym": bool(exp.lasym),
+            **_pick(exp, "phiedge curtor pressure_axis"),
+            **_pick(exp.boundary, _F["vmec_b"]),
         }
-        if vmec_params:
-            export_kwargs["parameters"] = vmec_params
-        exported = to_vmec(export_solution, vmec_cfg["path"], **export_kwargs)
-        result["vmec"] = {
-            "path": str(exported.path),
-            "order": (
-                "r3"
-                if export_solution.third_order is not None
-                else ("r2" if export_solution.second_order is not None else "r1")
-            ),
-            "phiedge": float(exported.phiedge),
-            "curtor": float(exported.curtor),
-            "pressure_axis": float(exported.pressure_axis),
-            "lasym": bool(exported.lasym),
-            "max_phi_residual": float(exported.boundary.maximum_toroidal_angle_residual),
-            "max_R_error": float(exported.boundary.maximum_R_reconstruction_error),
-            "max_Z_error": float(exported.boundary.maximum_Z_reconstruction_error),
-        }
-        if want_npz:
-            arrays["vmec_RBC"] = np.asarray(exported.boundary.RBC)
-            arrays["vmec_ZBS"] = np.asarray(exported.boundary.ZBS)
-
-    vmex_cfg = config["vmex"]
-    if vmex_cfg.get("enabled", False):
-        vmex_kwargs = {k: v for k, v in vmex_cfg.items() if k != "enabled"}
-        problem = to_vmex_problem(solution, **vmex_kwargs)
+        _save(arr, want, exp.boundary, "RBC RBS ZBC ZBS", "vmec_")
+    if vmex_on:
+        problem = nax.to_vmex_problem(exp_sol, **_sub(cfg["vmex"], _VMEX_K))
         eq_vmex = problem.solve()
         q = eq_vmex.quantities
-        result["vmex"] = {
+        res["vmex"] = {
             "vmex_version": problem.vmex_version,
+            "order": exp_order,
+            **_vmex_forces(problem, eq_vmex),
             "iota_axis": float(q.iota[0]),
             "iota_edge": float(q.iota[-1]),
-            "aspect": float(q.aspect),
-            "volume": float(q.volume),
-            "magnetic_well": float(q.magnetic_well),
-            "magnetic_energy": float(q.magnetic_energy),
-            "thermal_energy": float(q.thermal_energy),
+            **_pick(q, "aspect volume magnetic_well magnetic_energy thermal_energy"),
         }
         if q.quasisymmetry.size > 0:
-            result["vmex"]["quasisymmetry"] = [float(v) for v in np.asarray(q.quasisymmetry)]
-        if want_npz:
-            arrays["vmex_s"] = np.asarray(q.s)
-            arrays["vmex_iota"] = np.asarray(q.iota)
-
-    return result, arrays
-
-
-def _empty_config() -> dict[str, Any]:
-    return {
-        "eq": {},
-        "has_qi_section": False,
-        "solver": {},
-        "optimize": {},
-        "diagnostics": {},
-        "field_jet": {},
-        "plasma": {},
-        "vmec": {},
-        "vmex": {},
-        "output": {},
-    }
+            res["vmex"]["quasisymmetry"] = [float(v) for v in np.asarray(q.quasisymmetry)]
+        _save(arr, want, q, "s iota", "vmex_")
+    return res, arr
 
 
 def run() -> None:
     """Print one JSON record on success and return a nonzero exit status on failure."""
-
-    argv = sys.argv[1:]
-    if not argv:
-        raise SystemExit(_USAGE)
-    if argv in (["-h"], ["--help"]):
-        print("Usage: nearax case.toml [options]")
-        print(
-            "Solve a near-axis Qsc or Qic case from a TOML file or --preset and print JSON.\n"
-            "Run 'nearax --list-presets' to see bundled configurations."
-        )
-        return
-
-    parser = _build_parser()
+    p = argparse.ArgumentParser(
+        prog="nearax",
+        usage="nearax case.toml [options]",
+        description="Solve a Qsc or Qic case from a TOML file or --preset and print JSON.",
+        formatter_class=_UsageFormatter,
+    )
+    for flag, hlp, extra in (
+        ("case", "Path to a flat or sectioned TOML file", {"nargs": "?"}),
+        ("--list-presets", "List bundled preset names", {"action": "store_true"}),
+        ("--preset", "Bundled Qsc.from_paper preset name", {}),
+        ("--order", "Override expansion order (1, 2, 3, r1, r2, r3)", {}),
+        ("--to-vmec", "Export VMEC fixed-boundary input", {"metavar": "PATH"}),
+        ("--vmex", "Solve fixed-boundary VMEX equilibrium", {"action": "store_true"}),
+        ("--r", "Boundary radius r [m] for VMEC or VMEX export", {"type": float}),
+        ("--json", "Write JSON report file", {"metavar": "PATH", "dest": "json_path"}),
+        ("--npz", "Write NPZ array archive", {"metavar": "PATH", "dest": "npz_path"}),
+        ("--pretty", "Pretty-print JSON output", {"action": "store_true"}),
+        ("--set", "Override key (e.g. equilibrium.p2=-6e5)", {"action": "append", "default": []}),
+    ):
+        p.add_argument(flag, help=hlp, **extra)
     try:
-        args = parser.parse_args(argv)
+        args = p.parse_args(sys.argv[1:])
     except SystemExit as exc:
+        if exc.code == 0:
+            return
         raise SystemExit(_USAGE) from exc
-
-    if args.help:
-        print("Usage: nearax case.toml [options]")
-        parser.print_help()
-        return
-
     if args.list_presets:
-        for name in list_presets():
-            print(name)
+        print("\n".join(list_presets()))
         return
-
-    if args.case is None and args.preset is None:
+    if args.case is None and args.preset is None and not args.set:
         raise SystemExit(_USAGE)
-
-    label = args.case if args.case is not None else f"preset:{args.preset}"
+    src = Path(args.case) if args.case is not None else None
+    label = args.case or (f"preset:{args.preset}" if args.preset else "cli")
     try:
-        if args.case is not None:
-            path = Path(args.case)
-            with path.open("rb") as stream:
-                raw = tomllib.load(stream)
-            config = parse_toml_config(raw)
-        else:
-            config = _empty_config()
-        _apply_cli_overrides(config, args)
-        result, arrays = execute_config(config)
-        indent = 2 if config["output"].get("pretty", False) else None
+        cfg = parse_toml_config(tomllib.loads(src.read_text("utf-8"))) if src else _new_cfg()
+        _apply_cli(cfg, args)
+        json_p, npz_p = _preflight(cfg, src)
+        result, arrays = execute_config(cfg)
+        if out := {k: str(path) for k, path in (("json", json_p), ("npz", npz_p)) if path}:
+            result["output"] = out
+        indent = 2 if cfg["output"].get("pretty") else None
         payload = json.dumps(result, allow_nan=False, indent=indent)
-        if json_out := config["output"].get("json"):
-            out_path = Path(json_out)
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_text(payload + "\n", encoding="utf-8")
-        if npz_out := config["output"].get("npz"):
-            npz_path = Path(npz_out)
-            npz_path.parent.mkdir(parents=True, exist_ok=True)
-            np.savez_compressed(npz_path, **arrays)
+        if json_p:
+            json_p.parent.mkdir(parents=True, exist_ok=True)
+            json_p.write_text(payload + "\n", encoding="utf-8")
+        if npz_p:
+            npz_p.parent.mkdir(parents=True, exist_ok=True)
+            np.savez_compressed(npz_p, **arrays)
         print(payload)
     except (OSError, TypeError, ValueError, RuntimeError, ImportError, NotImplementedError) as exc:
         raise SystemExit(f"{label}: {exc}") from exc
@@ -970,6 +438,5 @@ def run() -> None:
 
 def run_deprecated() -> None:
     """The old ``pyqsc-jax`` command: print a one-line notice, then run ``nearax``."""
-
     print("pyqsc-jax is now nearax: run nearax instead.", file=sys.stderr)
     run()
