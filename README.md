@@ -27,11 +27,13 @@ Near-axis flux surfaces colored by magnetic field strength $|B|$: toroidal conto
 
 ## Installation
 
-Install from GitHub (Python 3.10 or newer, Python 3.11+ recommended for JAX 0.8.2+):
+Install from PyPI (Python 3.10 or newer, Python 3.11+ recommended for JAX 0.8.2+):
 
 ```bash
-python -m pip install git+https://github.com/uwplasma/NEARAX.git
+python -m pip install nearax
 ```
+
+To install the latest development version from source, run `python -m pip install git+https://github.com/uwplasma/NEARAX.git`.
 
 This installs the solver, diagnostics, field-jet tools, VMEC exporter, and Matplotlib plotting helpers. Install [VMEX](https://github.com/uwplasma/VMEX) separately (`python -m pip install vmex`) for the differentiable equilibrium bridge.
 

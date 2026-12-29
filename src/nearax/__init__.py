@@ -114,4 +114,4 @@ __all__ = [
     "vmec_boundary",
     "vmex_radial_quantities",
 ]
-__version__ = "0.2.0.dev0"
+__version__ = "0.1.0"
