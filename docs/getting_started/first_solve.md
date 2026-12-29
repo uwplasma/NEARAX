@@ -45,10 +45,11 @@ from nearax.plotting import plot_surface_3d
 figure, ax = plot_surface_3d(solution, radius=0.1)
 ```
 
-## First-order quasi-isodynamic solve
+## Quasi-isodynamic solve
 
-{func}`nearax.Qic` constructs stellarator-symmetric quasi-isodynamic configurations with
-varying $B_0(\varphi)$ and smooth global field-line labels ({doc}`../user_guide/qi_smooth_methods`):
+{func}`nearax.Qic` constructs stellarator-symmetric quasi-isodynamic configurations
+(`order="r1"`, `"r2"`, or `"r3"`) with varying $B_0(\varphi)$ and smooth global field-line
+labels ({doc}`../user_guide/qi_smooth_methods`):
 
 ```python
 qi = nax.Qic(
@@ -64,6 +65,7 @@ qi = nax.Qic(
 print(float(qi.iota), float(qi.elongation.max()))  # 0.5882, 5.10
 ```
 
-Always check `root_report.converged` (and `linear_report.converged` at second order)
-before using a result. Continue with {doc}`../user_guide/solutions` and the
-{doc}`../examples/index`.
+Pass `order="r3"` to `Qsc` or `Qic` when exporting finite-radius VMEC/VMEX boundaries for
+$O(r^3)$ flux-surface consistency ({doc}`../theory/third_order`). Always check
+`root_report.converged` (and `linear_report.converged` at `order >= 2`) before using a result.
+Continue with {doc}`../user_guide/solutions` and the {doc}`../examples/index`.

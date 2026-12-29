@@ -5,8 +5,14 @@
 The constants $B_{2c}$ and $B_{2s}$ are inputs. Below, $\ell' = |G_0|/B_0$, $s = s_Gs_\psi$,
 $c_I = s_\psi I_2/B_0$ and a prime is $d/d\varphi$. The equations below are shown for quasisymmetry (constant $B_0$, $X_{1s} = 0$). The code
 writes the coupled system as one residual, following appendix A.2 of
-{cite:t}`landreman2019highorder`. It keeps $B_0(\varphi)$, $X_{1s}$, $\beta_0$ and $\beta_{1c}$.
-Public second-order solves cover quasisymmetry only. `Qic` has no `order` argument.
+{cite:t}`landreman2019highorder`. It keeps $B_0(\varphi)$, $X_{1s}$, $\beta_0$, and $\beta_{1c}$
+(with $\beta_0(0) = 0$ pinned via trigonometric interpolation on the shifted QI grid and
+$(\beta_{1c}, \beta_{1s})$ solved via a coupled periodic system reported in `beta_1_report`).
+Quasi-isodynamic second- and third-order solves are available through
+`Qic(..., order="r2" | "r3", p2=..., X2c_vals=..., X2s_vals=...)`, where prescribing
+$(X_{2c}, X_{2s})$ avoids dividing by $\kappa(\varphi)$ at the curvature zeros.
+`mercier_diagnostics`, `optimize_B2c`, and `plasma_current_source` (plus its on-axis plasma
+field/gradient/Hessian wrappers) remain quasisymmetric-only.
 
 ## Explicit stages
 

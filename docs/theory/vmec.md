@@ -119,6 +119,11 @@ is too low for the non-zone label. For one field period at $r = 0.02$ m:
 Use `ntor` of at least 60 for the non-zone label, with `ntor_max` raised to match and
 $n_\phi\ge 2n_\mathrm{tor}+1$, and check `maximum_R_reconstruction_error`.
 
+For both quasisymmetric (`Qsc`) and quasi-isodynamic (`Qic`) finite-radius boundaries,
+`order="r3"` adds the $O(r^3)$ flux-constraint correction ({doc}`third_order`) so the enclosed
+toroidal flux matches $B_0$ through $O(r^4)$ and the fixed-boundary equilibrium on-axis
+$|B_0(\phi)|$ mismatch drops from $O(r^2)$ to $O(r^4)$.
+
 ## Scope
 
 The export is a fixed-boundary input at a chosen radius. The on-axis $\iota$ of the

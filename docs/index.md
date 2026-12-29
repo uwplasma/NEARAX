@@ -64,8 +64,8 @@ Tests, validation benchmarks, and contributor guidelines.
 
 Given a closed magnetic axis and a few scalar or harmonic inputs, NEARAX constructs near-axis
 stellarator fields. It solves the Garren-Boozer equations for quasisymmetric configurations
-{cite}`garren1991magnetic,landreman2019numerical,landreman2019highorder`, and the first-order
-omnigenity system for quasi-isodynamic ones
+{cite}`garren1991magnetic,landreman2019numerical,landreman2019highorder`, and the first-,
+second-, and third-order quasi-isodynamic system with varying $B_0(\varphi)$
 {cite}`plunk2019direct,camachomata2022direct,rodriguez2025near`.
 
 | capability | scope |
@@ -73,9 +73,9 @@ omnigenity system for quasi-isodynamic ones
 | first-order QS ($r$) | periodic $\sigma$ equation for $\iota$, elliptical cross-sections, elongation, and $\nabla\mathbf B$ |
 | second-order QS ($r^2$) | complete finite-pressure, finite-current system for $X_{20}, Y_{20}$, second harmonics, $B_{20}$, and $G_2$ |
 | third-order QS ($r^3$) | pyQSC-compatible flux-constraint boundary correction |
-| first-order QI ($r$) | signed Frenet frame, iterative Boozer $\varphi$, six field-line label modes, and degree-7 amplitude splines |
-| diagnostics | on-axis field, gradient, and Hessian, singular radius, Mercier terms, and exact single-LU `optimize_B2c` |
-| plasma field | matched free-space plasma field, gradient, and Hessian, plus the external vacuum target ($3+5+7$) |
+| smooth QI ($r$, $r^2$, $r^3$) | signed Frenet frame, iterative Boozer $\varphi$, six field-line label modes, degree-7 amplitude splines, finite-$p_2$/$I_2$ second order, and varying-$B_0$ $O(r^3)$ flux consistency |
+| diagnostics | on-axis field, gradient, and Hessian (`total_field_jet`) and singular radius for QS and QI; Mercier terms and exact single-LU `optimize_B2c` for QS |
+| plasma field (QS) | matched free-space plasma field, gradient, and Hessian, plus the external vacuum target ($3+5+7$) |
 | export | VMEC `&INDATA` file and in-memory, differentiable VMEX problem |
 
 * Every solution is an immutable JAX pytree. `solve` is compiled with `jax.jit`, and a new

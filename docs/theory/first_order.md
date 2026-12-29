@@ -177,9 +177,11 @@ finer grids to verify gradient accuracy.
 The axis must be stellarator symmetric with simple curvature zeros and an integer helicity,
 and $d/\kappa$ must keep one sign. A violated condition or a failed solve raises
 `ValueError`. Inside `jit`, `grad`, or `vmap`, where nothing can be raised, $\iota$, $\sigma$, and
-their derivatives are NaN. Second order is not available for these fields. See {doc}`vmec` for
-their boundaries, {doc}`../user_guide/qi_smooth_methods` for smoothness trade-offs and
-caveats, and {doc}`../examples/16_first_order_qi`.
+their derivatives are NaN. Second- and third-order solves (`order="r2"` and `order="r3"`)
+are available through `Qic` with prescribed `X2c_vals`, `X2s_vals`, and `p2`
+({doc}`second_order`, {doc}`third_order`). See {doc}`vmec` for their boundaries,
+{doc}`../user_guide/qi_smooth_methods` for smoothness trade-offs and caveats, and
+{doc}`../examples/16_first_order_qi`.
 
 ## Reference values
 

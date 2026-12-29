@@ -5,7 +5,9 @@ part produced by the coils. This page computes the free-space field of the plasm
 its gradient, and its Hessian on the axis, and subtracts them from the total jet. What
 remains is the external vacuum target, $3 + 5 + 7$ independent numbers per axis point.
 Nothing requires a finite-radius surface, but a **formal radius** $a > 0$ of the current
-channel is required: it fixes the enclosed current and the matching scale.
+channel is required: it fixes the enclosed current and the matching scale. The plasma-current
+formulation below assumes constant $B_0$ and $X_{1s} = 0$ and currently supports
+quasisymmetric solutions only (passing a `Qic` solution raises `NotImplementedError`).
 
 Notation: $\ell' = |G_0|/B_0$, $\chi = s_Gs_\psi$, $x = X_{1c}$, $y = Y_{1s}$,
 $y_\sigma = Y_{1c} = y\sigma$, a subscript $s$ is $d/d\ell = \ell'^{-1}d/d\varphi$, and
