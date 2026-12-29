@@ -84,9 +84,7 @@ def _prepare_second_order(first_order: NearAxisSolution) -> SimpleNamespace:
         beta_0 = periodic_antiderivative(  # (A51)
             2 * pressure * (1 / B0**2 - mean_inverse_B2) * dvp, period=period
         )
-        samples = getattr(geometry, "samples", None)
-        if samples is not None:
-            beta_0 = beta_0 - fourier_interpolate(beta_0, -samples.phi[0], period=period)
+        beta_0 = beta_0 - fourier_interpolate(beta_0, -geometry.samples.phi[0], period=period)
         identity = jnp.eye(X1c.size)
         beta_1, beta_1_report = implicit_dense_linear_solve(  # (A52)
             jnp.block([[D, iotaN * identity], [-iotaN * identity, D]]),
@@ -272,7 +270,7 @@ def _right_hand_side(e: SimpleNamespace, X2s, X2c) -> jax.Array:
 
 
 def _solve_given_X2(first_order: NearAxisSolution, X2s: jax.Array, X2c: jax.Array):
-    """Second order with ``X2s, X2c`` as inputs, the quasi-isodynamic choice; not public yet."""
+    """Second order with explicit ``(X2s, X2c)`` arrays (used by unit tests)."""
 
     e = _prepare_second_order(first_order)
     u, report = implicit_dense_linear_solve(_matrix(e), _right_hand_side(e, X2s, X2c))
@@ -411,7 +409,7 @@ def _finalize_second_order(
         Z2c_untwisted=Z2c_untwisted,
         beta_1_report=e.beta_1_report,
     )
-    updated_inputs = replace(inputs, order=max(inputs.order, 2)) if inputs.order < 2 else inputs
+    updated_inputs = replace(inputs, order=2) if inputs.order < 2 else inputs
     solution = replace(first_order, inputs=updated_inputs, second_order=second_order)
     if not attach_diagnostics:
         return solution

@@ -396,6 +396,20 @@ def test_vmex_problem_builds_in_memory_and_exposes_quantities(fake_vmex):
     assert float(np.max(np.abs(qi_r3_prob.input.zbc))) == 0.0
     assert float(np.max(np.abs(qi_r3_prob.input.rbc - qi_r2_prob.input.rbc))) > 1e-8
 
+    # Smooth symmetric inputs (QS and Fourier-label QI) with injected asymmetry > 1e-8 m raise.
+    faulted = bridge.dataclasses.replace(
+        problem.boundary, RBS=problem.boundary.RBS.at[0, 1].set(1.0e-5)
+    )
+    with pytest.raises(ValueError, match="unexpected asymmetric boundary"):
+        bridge._is_asymmetric(faulted, qa_solution(nphi=15), bridge._VMEX_ASYMMETRY_TOLERANCE)
+    faulted_qi = bridge.dataclasses.replace(
+        qi_r3_prob.boundary, RBS=qi_r3_prob.boundary.RBS.at[0, 1].set(1.0e-5)
+    )
+    with pytest.raises(ValueError, match="unexpected asymmetric boundary"):
+        bridge._is_asymmetric(
+            faulted_qi, nax.Qic(**qi_kw, order="r3"), bridge._VMEX_ASYMMETRY_TOLERANCE
+        )
+
     asymmetric = make_problem(qa_solution(nphi=15, asymmetric=True), qs_surfaces=())
     assert asymmetric.input.lasym
     assert asymmetric.quantities().quasisymmetry.shape == (0,)

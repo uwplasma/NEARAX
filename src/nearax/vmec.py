@@ -816,6 +816,11 @@ def _validated_radial_controls(
     return ns, tolerances, (int(max_iterations),) * len(ns)
 
 
+_VMEX_ASYMMETRY_TOLERANCE = 1.0e-13
+_SYMMETRIC_ASYMMETRY_LIMIT = 1.0e-8
+_SMOOTH_QI_LABELS = frozenset({"simple-fourier", "non-zone-fourier", "fourier"})
+
+
 def _boundary_is_asymmetric(
     boundary: VmecBoundary, solution: NearAxisSolution, tolerance: float
 ) -> jax.Array:
@@ -823,7 +828,14 @@ def _boundary_is_asymmetric(
 
     Returns ``False`` whenever the axis and second-order inputs are stellarator
     symmetric, so FFT round-off in ``RBS``/``ZBC`` never switches on ``LASYM``.
-    Otherwise compares ``max(|RBS|, |ZBC|)`` against ``tolerance``.
+    For smooth symmetric inputs (all QS solutions and Fourier-label QI solutions),
+    raises ``ValueError`` on concrete values if ``max(|RBS|, |ZBC|) > 1e-8`` m
+    instead of silently dropping asymmetric harmonics (and under JAX tracing
+    returns ``True`` so ``lasym=False`` parameter remaps poison with NaN).
+    Piecewise QI labels (``"buffer"``, ``"non-zone"``, ``"non-zone-smoother"``)
+    carry finite-``nphi`` Gibbs parity aliasing on the shifted grid and rely on
+    reconstruction-error accounting instead. For asymmetric inputs, compares
+    ``max(|RBS|, |ZBC|)`` against ``tolerance``.
     """
 
     inputs = solution.inputs
@@ -834,6 +846,16 @@ def _boundary_is_asymmetric(
         | (inputs.B2s != 0)
     )
     largest = jnp.maximum(jnp.max(jnp.abs(boundary.RBS)), jnp.max(jnp.abs(boundary.ZBC)))
+    enforce_smooth_symmetry = solution.qi is None or inputs.omn_method in _SMOOTH_QI_LABELS
+    if enforce_smooth_symmetry:
+        unexpected = (~asymmetric_inputs) & (largest > _SYMMETRIC_ASYMMETRY_LIMIT)
+        if _concrete_bool(unexpected) is True:
+            raise ValueError(
+                "Stellarator-symmetric inputs produced unexpected asymmetric boundary "
+                f"coefficients (max(|RBS|, |ZBC|) = {float(largest):.3e} m > "
+                f"{_SYMMETRIC_ASYMMETRY_LIMIT:.1e} m)."
+            )
+        return (asymmetric_inputs & (largest > tolerance)) | unexpected
     return asymmetric_inputs & (largest > tolerance)
 
 
@@ -841,9 +863,6 @@ def _is_asymmetric(boundary: VmecBoundary, solution: NearAxisSolution, tolerance
     """Concrete LASYM predicate for writing VMEC/VMEX inputs."""
 
     return bool(_boundary_is_asymmetric(boundary, solution, tolerance))
-
-
-_VMEX_ASYMMETRY_TOLERANCE = 1.0e-13
 
 
 def _concrete_bool(flag: jax.Array) -> bool | None:

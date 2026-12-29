@@ -354,3 +354,32 @@ def test_plasma_hessian_current_derivative_matches_finite_difference():
     np.testing.assert_allclose(
         tangent, central_difference(component, 0.9, 1e-5), rtol=2.0e-8, atol=2.0e-8
     )
+
+
+def test_plasma_field_rejects_quasi_isodynamic_solutions():
+    """Plasma-current field, gradient, and Hessian reject QI r2/r3 with NotImplementedError."""
+
+    from nearax.plasma import zero_current_gradient
+
+    q = nax.Qic(
+        rc=(1.0, 0.0, -0.2),
+        zs=(0.0, 0.0, 0.35),
+        B0_vals=(1.2, 0.15),
+        d_over_curvature=(0.6, 0.05),
+        omn_method="simple-fourier",
+        k_buffer=3,
+        p2=-2e5,
+        I2=0.25,
+        order="r3",
+        nphi=51,
+    )
+    for fn in (
+        nax.plasma_current_source,
+        nax.plasma_field_on_axis,
+        nax.plasma_gradient_on_axis,
+        nax.plasma_hessian_on_axis,
+    ):
+        with pytest.raises(NotImplementedError, match="quasisymmetric"):
+            fn(q, formal_radius=0.01)
+    with pytest.raises(NotImplementedError, match="quasisymmetric"):
+        zero_current_gradient(q, jnp.zeros((51, 3)), formal_radius=0.01)

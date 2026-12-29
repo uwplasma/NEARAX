@@ -612,11 +612,25 @@ def Qic(
     - ``"fourier"``: ``sum label_svals[m] sin(m nfp y)``, with required ``label_svals`` (only used
       for this method); omnigenity is the label ``y``.
 
+    For ``order="r2"`` (or ``2``) and ``order="r3"`` (or ``3``), the second-order system is
+    solved with quadratic pressure ``p2`` [Pa/m^2] and prescribed normal shaping [1/m]:
+
+    - ``X2c = sum X2c_vals[m] sin(m nfp varphi)`` (odd in ``varphi``; entry 0 has no effect);
+    - ``X2s = sum X2s_vals[m] cos(m nfp varphi)`` (even in ``varphi``; a scalar is constant).
+
+    At ``order="r1"`` (default), ``p2``, ``X2c_vals``, and ``X2s_vals`` have no effect. At
+    ``order >= 2``, ``beta_1_report`` records the ``(beta_1c, beta_1s)`` solve; ``order="r3"``
+    adds the generalized varying-``B0`` flux-surface consistency correction. Setting
+    ``diagnostics=True`` precomputes and attaches ``field_jet``, ``singularity``, and exact
+    linear-system condition numbers. ``mercier_diagnostics``, ``optimize_B2c``, and
+    ``plasma_current_source`` (and its on-axis plasma field/gradient/Hessian wrappers) currently
+    support quasisymmetric solutions only.
+
     The radial cosine modes ``inflection_modes = (even, odd)`` are overwritten so that the
     curvature vanishes at ``phi = 0`` and ``pi/nfp``. ``nphi`` must be odd. Arrays,
-    ``k_second_order_SS``, ``delta``, ``sigma0`` and ``I2`` are differentiable. An invalid
-    configuration or a failed solve raises ``ValueError``; under a JAX transformation ``iota``,
-    ``sigma`` and their derivatives are NaN.
+    ``k_second_order_SS``, ``delta``, ``sigma0``, ``I2``, and ``p2`` are differentiable. An
+    invalid configuration or a failed solve raises ``ValueError``; under a JAX transformation
+    ``iota``, ``sigma`` and their derivatives are NaN.
     """
 
     if omn_method == "fourier" and label_svals is None:
