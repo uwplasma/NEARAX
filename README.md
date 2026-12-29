@@ -3,12 +3,12 @@
 [![Tests](https://github.com/uwplasma/NEARAX/actions/workflows/tests.yml/badge.svg)](https://github.com/uwplasma/NEARAX/actions/workflows/tests.yml)
 [![Coverage](https://codecov.io/gh/uwplasma/NEARAX/graph/badge.svg)](https://codecov.io/gh/uwplasma/NEARAX)
 [![Docs](https://readthedocs.org/projects/nearax/badge/?version=latest)](https://nearax.readthedocs.io/en/latest/)
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://github.com/uwplasma/NEARAX/blob/main/pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/uwplasma/NEARAX/blob/main/LICENSE)
 
 NEARAX constructs quasisymmetric and quasi-isodynamic stellarator equilibria near the magnetic axis in JAX. Solutions are immutable JAX pytrees. NEARAX uses [SOLVAX](https://github.com/uwplasma/SOLVAX) for implicit differentiation of the first-order solve and second-order dense linear systems.
 
-![Quasi-axisymmetric, quasi-helical, and quasi-isodynamic near-axis stellarator surfaces colored by magnetic field strength](docs/_static/figures/overview.webp)
+![Quasi-axisymmetric, quasi-helical, and quasi-isodynamic near-axis stellarator surfaces colored by magnetic field strength](https://raw.githubusercontent.com/uwplasma/NEARAX/main/docs/_static/figures/overview.webp)
 
 Near-axis flux surfaces colored by magnetic field strength $|B|$: toroidal contours for quasi-axisymmetry (`precise QA`, $n_{\mathrm{fp}}=2$, $r=0.15\ \mathrm{m}$), helical contours for quasi-helical symmetry (`2022 QH nfp4 well`, $n_{\mathrm{fp}}=4$, $r=0.12\ \mathrm{m}$), and poloidally closed contours for smooth quasi-isodynamicity ($n_{\mathrm{fp}}=1$, $r=0.08\ \mathrm{m}$).
 
@@ -110,7 +110,7 @@ print(f"optimal B2c = {float(opt.B2c_optimal):.5f}, B20 variation = {float(opt.s
 ```
 
 <p align="center">
-  <img src="docs/_static/figures/stellarator_rotation.webp" width="380"
+  <img src="https://raw.githubusercontent.com/uwplasma/NEARAX/main/docs/_static/figures/stellarator_rotation.webp" width="380"
        alt="Rotating 3D view of the 2022 QH nfp4 well near-axis stellarator colored by magnetic field strength">
 </p>
 
@@ -134,17 +134,17 @@ print(f"iota = {float(qi.iota):.4f}, max elongation = {float(qi.elongation.max()
 ```
 
 <p align="center">
-  <img src="docs/_static/figures/example_16.png" width="540"
+  <img src="https://raw.githubusercontent.com/uwplasma/NEARAX/main/docs/_static/figures/example_16.png" width="540"
        alt="Contours of magnetic field strength in Boozer angles for a first-order quasi-isodynamic stellarator">
 </p>
 
-For comparison, [example 16](examples/16_first_order_qi.py) shows the buffered (`omn_method="buffer"`, `nphi=151`) solution at `r = 0.02` m. The dotted lines mark the buffer edges and the dashed line follows one field line.
+For comparison, [example 16](https://github.com/uwplasma/NEARAX/blob/main/examples/16_first_order_qi.py) shows the buffered (`omn_method="buffer"`, `nphi=151`) solution at `r = 0.02` m. The dotted lines mark the buffer edges and the dashed line follows one field line.
 
 ### On-axis field jets and plasma-coil separation
 
 `total_field_jet` evaluates the on-axis magnetic field, gradient, and Hessian in regular coordinates. At finite pressure or current, `plasma_hessian_on_axis` subtracts the matched free-space plasma contribution to produce the vacuum external coil targets used by [ESSOS](https://github.com/uwplasma/ESSOS).
 
-![Spectral convergence of rotational transform, B20, field-jet divergence, and regularized plasma axis integral](docs/_static/figures/convergence.png)
+![Spectral convergence of rotational transform, B20, field-jet divergence, and regularized plasma axis integral](https://raw.githubusercontent.com/uwplasma/NEARAX/main/docs/_static/figures/convergence.png)
 
 On section 5.1 at $n_\phi = 61$ versus 361, $\iota$ agrees to $1.2 \times 10^{-15}$ and scaled $B_{20}[0]$ to $1.0 \times 10^{-9}$, while panel (c) shows fourth-order convergence of the regularized plasma-field integral on DB52521.
 
@@ -162,31 +162,31 @@ problem = nax.to_vmex_problem(solution_r3, r=0.02, mpol=6, ntor=6, ns_array=(15,
 
 Both implicit solves use SOLVAX custom JVP and VJP rules, reusing one LU factorization for the primal second-order solve and its adjoint and masking tangents to NaN if either solve fails to converge.
 
-From [`docs/_static/figures/measurements.json`](docs/_static/figures/measurements.json) (Apple arm64 CPU, `float64`, section 5.1 at `nphi=61`, `order=2`, matching the [differentiation guide](https://nearax.readthedocs.io/en/latest/user_guide/differentiation.html)):
+From [`docs/_static/figures/measurements.json`](https://github.com/uwplasma/NEARAX/blob/main/docs/_static/figures/measurements.json) (Apple arm64 CPU, `float64`, section 5.1 at `nphi=61`, `order=2`, matching the [differentiation guide](https://nearax.readthedocs.io/en/latest/user_guide/differentiation.html)):
 
 | Operation | First call incl. compilation | Warm median |
 | --- | --- | --- |
 | Second-order solve (`solve`) | 0.6 s | 0.95 ms |
 | Jitted grad of $B_{20}$ variation (`jax.grad`) | 0.8 s | 0.56 ms |
 
-With step `eps = 1e-5` at `nphi = 61`, the implicit derivative `d(B20_variation)/d(etabar)` matches a centered finite difference to relative error `7.1e-09` (see `docs/scripts/measurements.py`). Independent parameter sweeps batch directly with `jax.vmap` (see [`examples/07_build_database.py`](examples/07_build_database.py)).
+With step `eps = 1e-5` at `nphi = 61`, the implicit derivative `d(B20_variation)/d(etabar)` matches a centered finite difference to relative error `7.1e-09` (see `docs/scripts/measurements.py`). Independent parameter sweeps batch directly with `jax.vmap` (see [`examples/07_build_database.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/07_build_database.py)).
 
 ## Examples and documentation
 
-Full documentation, governing equations, tutorials, and API reference are hosted at [nearax.readthedocs.io](https://nearax.readthedocs.io/en/latest/). Runnable scripts live in [`examples/`](examples/):
+Full documentation, governing equations, tutorials, and API reference are hosted at [nearax.readthedocs.io](https://nearax.readthedocs.io/en/latest/). Runnable scripts live in [`examples/`](https://github.com/uwplasma/NEARAX/tree/main/examples):
 
 | Script | Topic |
 | --- | --- |
-| [`01_first_order_qa.py`](examples/01_first_order_qa.py), [`02_first_order_qh.py`](examples/02_first_order_qh.py) | First-order QA and QH solves |
-| [`03_second_order_finite_beta.py`](examples/03_second_order_finite_beta.py) | Second-order finite-pressure equilibrium |
-| [`05_optimal_B2c.py`](examples/05_optimal_B2c.py), [`06_optimize_axis_B20.py`](examples/06_optimize_axis_B20.py) | Exact $B_{2c}$ elimination and axis optimization |
-| [`07_build_database.py`](examples/07_build_database.py) | Batched `jax.vmap` parameter scan with sensitivities |
-| [`09_total_field_jet.py`](examples/09_total_field_jet.py), [`10_plasma_external_field_jet.py`](examples/10_plasma_external_field_jet.py) | Total, plasma, and external coil field jets |
-| [`13_vmec_export.py`](examples/13_vmec_export.py), [`14_vmex_radial_profiles.py`](examples/14_vmex_radial_profiles.py) | VMEC export and differentiable VMEX profiles |
-| [`16_first_order_qi.py`](examples/16_first_order_qi.py), [`17_qi_smoothness_comparison.py`](examples/17_qi_smoothness_comparison.py) | First-order QI and smooth label comparison |
+| [`01_first_order_qa.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/01_first_order_qa.py), [`02_first_order_qh.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/02_first_order_qh.py) | First-order QA and QH solves |
+| [`03_second_order_finite_beta.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/03_second_order_finite_beta.py) | Second-order finite-pressure equilibrium |
+| [`05_optimal_B2c.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/05_optimal_B2c.py), [`06_optimize_axis_B20.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/06_optimize_axis_B20.py) | Exact $B_{2c}$ elimination and axis optimization |
+| [`07_build_database.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/07_build_database.py) | Batched `jax.vmap` parameter scan with sensitivities |
+| [`09_total_field_jet.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/09_total_field_jet.py), [`10_plasma_external_field_jet.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/10_plasma_external_field_jet.py) | Total, plasma, and external coil field jets |
+| [`13_vmec_export.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/13_vmec_export.py), [`14_vmex_radial_profiles.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/14_vmex_radial_profiles.py) | VMEC export and differentiable VMEX profiles |
+| [`16_first_order_qi.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/16_first_order_qi.py), [`17_qi_smoothness_comparison.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/17_qi_smoothness_comparison.py) | First-order QI and smooth label comparison |
 
 Validation benchmarks and resolved-volume Biot-Savart studies live in [plasma-coil-fields](https://github.com/rogeriojorge/plasma-coil-fields/tree/pyqsc-jax-validation/pyqsc_jax_validation).
 
 ## Credits and license
 
-NEARAX follows the near-axis conventions of [pyQSC](https://github.com/landreman/pyQSC) by Matt Landreman, relies on [SOLVAX](https://github.com/uwplasma/SOLVAX) for implicit differentiation, and integrates with [VMEX](https://github.com/uwplasma/VMEX) and [ESSOS](https://github.com/uwplasma/ESSOS). Released under the MIT license (see [`LICENSE`](LICENSE) for third-party notices).
+NEARAX follows the near-axis conventions of [pyQSC](https://github.com/landreman/pyQSC) by Matt Landreman, relies on [SOLVAX](https://github.com/uwplasma/SOLVAX) for implicit differentiation, and integrates with [VMEX](https://github.com/uwplasma/VMEX) and [ESSOS](https://github.com/uwplasma/ESSOS). Released under the MIT license (see [`LICENSE`](https://github.com/uwplasma/NEARAX/blob/main/LICENSE) for third-party notices).
