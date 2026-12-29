@@ -22,7 +22,7 @@ algorithm, the file contents and the `MPOL = mpol + 1` convention.
 ## VMEX: differentiable fixed-boundary equilibria
 
 [VMEX](https://github.com/uwplasma/vmex) is a JAX implementation of VMEC with implicit
-derivatives. It is optional (the `vmex` extra) and imported only when one of
+derivatives. Install it separately (`python -m pip install vmex`) when needed. It is imported only when one of
 these functions is called.
 
 ```python

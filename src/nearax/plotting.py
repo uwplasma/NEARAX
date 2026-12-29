@@ -1,4 +1,4 @@
-"""Optional Matplotlib plotting helpers that return their figure objects.
+"""Matplotlib plotting helpers that return their figure objects.
 
 Matplotlib, the plasma module and the VMEC surface code are imported lazily,
 so importing this module has no side effects.
@@ -24,7 +24,7 @@ def _matplotlib():
         import matplotlib.pyplot as plt
     except ImportError as error:
         raise ImportError(
-            "Plotting requires Matplotlib. Install nearax with the 'plot' extra."
+            "Plotting requires Matplotlib. Install it with 'python -m pip install matplotlib'."
         ) from error
     return plt
 

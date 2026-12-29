@@ -1,6 +1,6 @@
 # Plotting
 
-`nearax.plotting` needs Matplotlib (the `plot` extra). It imports Matplotlib only when a
+`nearax.plotting` uses Matplotlib, which is installed with `nearax`. It imports Matplotlib only when a
 function is called and never changes global Matplotlib settings. Every function returns
 `(figure, axes)` and accepts an existing `ax` to draw into.
 

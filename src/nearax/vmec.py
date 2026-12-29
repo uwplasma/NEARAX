@@ -761,9 +761,8 @@ def _import_vmex():
         module = importlib.import_module("vmex")
     except ImportError as error:
         raise ImportError(
-            "The differentiable equilibrium interface requires VMEX. Install "
-            "nearax with the 'vmex' extra, or install the current source with "
-            "'python -m pip install git+https://github.com/uwplasma/vmex.git'."
+            "The differentiable equilibrium interface requires VMEX. Install it with "
+            "'python -m pip install vmex'."
         ) from error
     missing = tuple(
         name for name in ("VmecInput", "implicit", "optimize") if not hasattr(module, name)

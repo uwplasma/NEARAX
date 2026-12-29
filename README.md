@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/uwplasma/NEARAX/actions/workflows/tests.yml/badge.svg)](https://github.com/uwplasma/NEARAX/actions/workflows/tests.yml)
 [![Coverage](https://codecov.io/gh/uwplasma/NEARAX/graph/badge.svg)](https://codecov.io/gh/uwplasma/NEARAX)
-[![Docs](https://readthedocs.org/projects/nearax/badge/?version=latest)](https://github.com/uwplasma/NEARAX/tree/main/docs)
+[![Docs](https://readthedocs.org/projects/nearax/badge/?version=latest)](https://nearax.readthedocs.io/en/latest/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Differentiable near-axis construction of quasisymmetric stellarators in JAX.
@@ -24,7 +24,7 @@ differentiated at the converged solution.
 ## Install
 
 ```bash
-python -m pip install "nearax[plot] @ git+https://github.com/uwplasma/NEARAX"   # or [vmex] for VMEX
+python -m pip install nearax
 ```
 
 JAX must run in 64-bit mode (`export JAX_ENABLE_X64=1`); the package does not change
