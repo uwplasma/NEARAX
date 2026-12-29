@@ -386,7 +386,7 @@ npz = "{npz_path}"
 
 
 def test_shared_export_order_and_vmex_mock(tmp_path, monkeypatch, capsys):
-    # Both [vmec] and [vmex] share one upgraded r3 export when order is r2 and auto.
+    # Both [vmec] and [vmex] share one upgraded r3 export and shared r when order is r2 and auto.
     path = tmp_path / "shared.toml"
     vmec_out = tmp_path / "input.shared"
     path.write_text(
@@ -404,18 +404,20 @@ mpol = 5
 ntor = 5
 
 [vmex]
-r = 0.02
 ns_array = [7, 13]
 """
     )
     seen_orders = []
+    seen_radii = []
 
     class _FakeProblem:
         vmex_version = "0.18.3"
         ftol = 1e-10
+        input = SimpleNamespace(ftol_array=np.array([1e-10]))
 
         def solve(self):
             return SimpleNamespace(
+                solution=SimpleNamespace(state="fake_state", runtime="fake_runtime"),
                 quantities=SimpleNamespace(
                     s=np.array([0.0, 0.5, 1.0]),
                     iota=np.array([0.41, 0.415, 0.42]),
@@ -425,21 +427,57 @@ ns_array = [7, 13]
                     magnetic_well=0.02,
                     magnetic_energy=0.8,
                     thermal_energy=0.0,
-                )
+                ),
             )
 
     def _fake_vmex(sol, **kw):
         seen_orders.append("r3" if sol.third_order is not None else "r2")
+        seen_radii.append(kw.get("r"))
         return _FakeProblem()
 
+    fake_forces = SimpleNamespace(fsqr=1e-13, fsqz=2e-14, fsql=3e-15)
+    fake_vmex_mod = SimpleNamespace(
+        implicit=SimpleNamespace(evaluate_forces=lambda st, rt: (None, fake_forces, None))
+    )
+    monkeypatch.setitem(sys.modules, "vmex", fake_vmex_mod)
     monkeypatch.setattr(nax, "to_vmex_problem", _fake_vmex)
     monkeypatch.setattr(sys, "argv", ["nearax", str(path)])
     cli.run()
     summary = json.loads(capsys.readouterr().out)
     assert seen_orders == ["r3"]
+    assert seen_radii == [pytest.approx(0.02)]
     assert summary["vmec"]["order"] == "r3"
     assert summary["vmex"]["order"] == "r3"
     assert summary["vmex"]["converged"] is True
+    assert summary["vmex"]["fsqr"] == pytest.approx(1e-13)
+
+    # Strict convergence failures: missing state/runtime, trailing NaN, negative, and > ftol.
+    prob = _FakeProblem()
+    for bad_eq in (
+        SimpleNamespace(solution=None),
+        SimpleNamespace(solution=SimpleNamespace(state="s", runtime=None)),
+        SimpleNamespace(solution=SimpleNamespace(state=None, runtime="r")),
+    ):
+        with pytest.raises(RuntimeError, match="state and runtime"):
+            cli._vmex_forces(prob, bad_eq)
+
+    ok_eq = SimpleNamespace(solution=SimpleNamespace(state="s", runtime="r"))
+    for bad_forces in (
+        SimpleNamespace(fsqr=1e-13, fsqz=float("nan"), fsql=0.0),
+        SimpleNamespace(fsqr=-1e-12, fsqz=0.0, fsql=0.0),
+        SimpleNamespace(fsqr=1e-3, fsqz=1e-4, fsql=1e-5),
+    ):
+        monkeypatch.setitem(
+            sys.modules,
+            "vmex",
+            SimpleNamespace(
+                implicit=SimpleNamespace(
+                    evaluate_forces=lambda st, rt, f=bad_forces: (None, f, None)
+                )
+            ),
+        )
+        with pytest.raises(RuntimeError, match="VMEX solve did not converge"):
+            cli._vmex_forces(prob, ok_eq)
 
     # Explicit r1 downgrade and invalid r3 on r1
     vmec_r1 = tmp_path / "input.r1"
@@ -483,7 +521,7 @@ ns_array = [7, 13]
 
 
 def test_live_vmex_cli(tmp_path, monkeypatch, capsys):
-    vmex = pytest.importorskip("vmex")
+    pytest.importorskip("vmex")
     path = tmp_path / "live_vmex.toml"
     vmec_out = tmp_path / "input.live"
     npz_out = tmp_path / "live.npz"
@@ -527,17 +565,6 @@ npz = "{npz_out}"
     data = np.load(npz_out)
     assert "vmex_s" in data and "vmex_iota" in data
 
-    # Unconverged VMEX force residuals raise clearly
-    fake_eq = SimpleNamespace(solution=SimpleNamespace(state="s", runtime="r"))
-    fake_prob = SimpleNamespace(input=SimpleNamespace(ftol_array=np.array([1e-10])), ftol=1e-10)
-    monkeypatch.setattr(
-        vmex.implicit,
-        "evaluate_forces",
-        lambda st, rt: (None, SimpleNamespace(fsqr=1e-3, fsqz=1e-4, fsql=1e-5), None),
-    )
-    with pytest.raises(ValueError, match="VMEX solve did not converge"):
-        cli._vmex_forces(fake_prob, fake_eq)
-
 
 def test_path_collisions_refused_before_solving(tmp_path, monkeypatch):
     case = tmp_path / "case.toml"
@@ -569,6 +596,24 @@ def test_path_collisions_refused_before_solving(tmp_path, monkeypatch):
         cli.run()
     assert solved == []
 
+    # Hardlink alias to input TOML
+    hardlink = tmp_path / "hardlink.json"
+    os.link(case, hardlink)
+    monkeypatch.setattr(sys, "argv", ["nearax", str(case), "--json", str(hardlink)])
+    with pytest.raises(SystemExit, match="path collision"):
+        cli.run()
+    assert case.read_text() == original
+    assert solved == []
+
+    # Case-insensitive filesystem alias (e.g. macOS APFS)
+    upper = tmp_path / "CASE.TOML"
+    if upper.exists() and os.path.samefile(case, upper):
+        monkeypatch.setattr(sys, "argv", ["nearax", str(case), "--json", str(upper)])
+        with pytest.raises(SystemExit, match="path collision"):
+            cli.run()
+        assert case.read_text() == original
+        assert solved == []
+
 
 def test_section_validation_and_conflicts(tmp_path, monkeypatch):
     path = tmp_path / "bad_section.toml"
@@ -593,6 +638,19 @@ def test_section_validation_and_conflicts(tmp_path, monkeypatch):
         (
             '[vmec]\npath = "a.vmec"\norder = "r2"\n[vmex]\norder = "r3"',
             "vmec.order and vmex.order must match",
+        ),
+        ('[vmec]\npath = "a.vmec"\nr = 0.02\n[vmex]\nr = 0.05', "vmec.r and vmex.r must match"),
+        (
+            "[diagnostics]\nsmooth_maximum_power = 8",
+            "diagnostics.smooth_maximum_power requires diagnostics.b20 = true",
+        ),
+        (
+            "[diagnostics]\nangular_resolution = 32",
+            "diagnostics.angular_resolution requires diagnostics.singularity = true",
+        ),
+        (
+            "[diagnostics]\nnewton_iterations = 5",
+            "diagnostics.newton_iterations requires diagnostics.singularity = true",
         ),
         ("[plasma]\nangular_resolution = 16", "plasma.formal_radius is required"),
         ("[diagnostics]\nsmooth_maximum_power = 1", "smooth_maximum_power must be"),

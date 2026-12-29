@@ -7,6 +7,7 @@ import inspect
 import json
 import math
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -25,8 +26,39 @@ except ModuleNotFoundError:  # Python 3.10
     import tomli as tomllib
 
 _USAGE = "Usage: nearax case.toml [options]"
-_fs = lambda s: frozenset(s.split())  # noqa: E731
-_sig = lambda fn, drop="": frozenset(inspect.signature(fn).parameters) - _fs(drop)  # noqa: E731
+_Rule = tuple[Callable[[Any], bool], str]
+
+
+def _fs(words: str) -> frozenset[str]:
+    return frozenset(words.split())
+
+
+def _sig(fn: Any, drop: str = "") -> frozenset[str]:
+    return frozenset(inspect.signature(fn).parameters) - _fs(drop)
+
+
+def _num(v: Any) -> bool:
+    return type(v) in (int, float) and math.isfinite(v)
+
+
+def _int(v: Any) -> bool:
+    return type(v) is int
+
+
+def _ge(fn: Callable[[Any], bool], lo: int | float) -> Callable[[Any], bool]:
+    return lambda v: fn(v) and v >= lo
+
+
+def _one_of(*xs: Any) -> Callable[[Any], bool]:
+    return lambda v: type(v) in {type(x) for x in xs} and v in xs
+
+
+def _seq(fn: Callable[[Any], bool], lo: int = 0, exact: int | None = None) -> Callable[[Any], bool]:
+    return lambda v: (
+        isinstance(v, list) and len(v) >= lo and exact in (None, len(v)) and all(fn(x) for x in v)
+    )
+
+
 _VMEC_P, _VMEC_K = _sig(nax.VmecInputParameters), _sig(nax.to_vmec, "solution filename parameters")
 _VMEX_K, _OPT_K = _sig(nax.to_vmex_problem, "solution device"), _sig(nax.optimize_B2c, "solution")
 _PLASMA_K, _QSC_ONLY = _sig(nax.plasma_field_on_axis, "solution"), _fs("preset etabar B0 B2c B2s")
@@ -39,10 +71,8 @@ _SECTIONS: dict[str, frozenset[str]] = {
     "second_order": _fs("B2c B2s p2 I2 X2c_vals X2s_vals"),
     "solver": _sig(nax.RootSolveOptions),
     "optimize": _fs("enabled") | _OPT_K,
-    "diagnostics": _fs(
-        "b20 smooth_maximum_power mercier singularity"
-        " angular_resolution newton_iterations residuals"
-    ),
+    "diagnostics": _fs("b20 smooth_maximum_power mercier singularity residuals")
+    | _fs("angular_resolution newton_iterations"),
     "field_jet": _fs("enabled"),
     "plasma": _fs("enabled") | _PLASMA_K,
     "vmec": _fs("enabled path order") | _VMEC_K | _VMEC_P,
@@ -51,23 +81,14 @@ _SECTIONS: dict[str, frozenset[str]] = {
 }
 _FLAT_KEYS = _SECTIONS["equilibrium"] | _SECTIONS["axis"] | _QIC_ONLY | _QSC_ONLY
 
-_num = lambda v: type(v) in (int, float) and math.isfinite(v)  # noqa: E731
-_int = lambda v: type(v) is int  # noqa: E731
-_ge = lambda f, lo: lambda v: f(v) and v >= lo  # noqa: E731
-_in = lambda *xs: lambda v: type(v) in {type(x) for x in xs} and v in xs  # noqa: E731
-_seq = lambda f, m=0, n=None: (  # noqa: E731
-    lambda v: isinstance(v, list) and len(v) >= m and n in (None, len(v)) and all(f(x) for x in v)
-)
-_POS_INT = (_ge(_int, 1), "a positive integer")
-_EXP_ORDER = (_in("auto", "solution", "r1", "r2", "r3"), "export order")
-_NN = (_ge(_num, 0), "a nonnegative finite number")
-_N0 = (_ge(_int, 0), "a nonnegative integer")
+_POS_INT: _Rule = (_ge(_int, 1), "a positive integer")
+_EXP_ORDER: _Rule = (_one_of("auto", "solution", "r1", "r2", "r3"), "export order")
+_NN: _Rule = (_ge(_num, 0), "a nonnegative finite number")
+_N0: _Rule = (_ge(_int, 0), "a nonnegative integer")
 _FA, _NUMS1 = (_seq(_num), "an array of finite numbers"), _seq(_num, 1)
-_BL, _POS_NUM = (
-    (lambda v: type(v) is bool, "a boolean"),
-    (lambda v: _num(v) and v > 0, "a positive finite number"),
-)
-_RULES: dict[str, tuple[Any, str]] = {
+_BL: _Rule = (lambda v: type(v) is bool, "a boolean")
+_POS_NUM: _Rule = (lambda v: _num(v) and v > 0, "a positive finite number")
+_RULES: dict[str, _Rule] = {
     k: (fn, desc)
     for names, fn, desc in (
         ("etabar sigma0 B0 I2 B2s B2c p2 k_second_order_SS delta", _num, "a finite number"),
@@ -86,9 +107,9 @@ _RULES: dict[str, tuple[Any, str]] = {
         ("d_over_curvature_spline", _seq(_num, 2), "an array of at least 2 finite numbers"),
         ("d_over_curvature X2s_vals", lambda v: _num(v) or _NUMS1(v), "a number or nonempty array"),
         ("inflection_modes", _seq(_int, 2, 2), "an array of two integers"),
-        ("kind", _in("qsc", "qic"), "'qsc' or 'qic'"),
-        ("order", _in(1, 2, 3, "r1", "r2", "r3"), "1, 2, 3, 'r1', 'r2' or 'r3'"),
-        ("omn_method", _in(*QI_LABELS), ", ".join(sorted(QI_LABELS))),
+        ("kind", _one_of("qsc", "qic"), "'qsc' or 'qic'"),
+        ("order", _one_of(1, 2, 3, "r1", "r2", "r3"), "1, 2, 3, 'r1', 'r2' or 'r3'"),
+        ("omn_method", _one_of(*QI_LABELS), ", ".join(sorted(QI_LABELS))),
         ("smooth_maximum_power", _ge(_int, 2), "an integer >= 2"),
         ("angular_resolution", _ge(_int, 8), "an integer >= 8"),
     )
@@ -106,10 +127,6 @@ _F = {
     " X1c X1s Y1c Y1s elongation L_grad_B B_axis grad_B_axis",
     "r2": "X20 X2c X2s Y20 Y2c Y2s Z20 Z2c Z2s B20 B2c B2s beta_0 beta_1c beta_1s G2",
 }
-_new_cfg = lambda: {"eq": {}, "present": set(), **{s: {} for s in _SECTIONS if s not in _EQ_SECS}}  # noqa: E731
-_is_on = lambda cfg, s: s in cfg["present"] and cfg[s].get("enabled", True)  # noqa: E731
-_sub = lambda m, ks: {k: m[k] for k in (ks.split() if isinstance(ks, str) else ks) if k in m}  # noqa: E731
-_pick = lambda obj, ws: {(p := w.split("="))[0]: float(getattr(obj, p[-1])) for w in ws.split()}  # noqa: E731
 
 
 def list_presets() -> list[str]:
@@ -117,11 +134,24 @@ def list_presets() -> list[str]:
     return sorted(_paper_inputs())
 
 
+def _is_on(cfg: dict[str, Any], sec: str) -> bool:
+    return sec in cfg["present"] and cfg[sec].get("enabled", True)
+
+
+def _sub(m: dict[str, Any], ks: str | frozenset[str]) -> dict[str, Any]:
+    return {k: m[k] for k in (ks.split() if isinstance(ks, str) else ks) if k in m}
+
+
+def _pick(obj: Any, words: str) -> dict[str, float]:
+    return {(p := w.split("="))[0]: float(getattr(obj, p[-1])) for w in words.split()}
+
+
 def _check(key: str, value: Any, sec: str | None = None) -> None:
-    if sec in ("vmec", "vmex") and key in ("order", "newton_iterations"):
-        ok, desc = _EXP_ORDER if key == "order" else _POS_INT
-    else:
-        ok, desc = _RULES[key]
+    ok, desc = (
+        (_EXP_ORDER if key == "order" else _POS_INT)
+        if sec in ("vmec", "vmex") and key in ("order", "newton_iterations")
+        else _RULES[key]
+    )
     if not ok(value):
         raise ValueError(f"{key} must be {desc}")
 
@@ -143,7 +173,9 @@ def _set_key(cfg: dict[str, Any], sec: str | None, key: str, val: Any, dup: bool
 
 def parse_toml_config(raw: dict[str, Any]) -> dict[str, Any]:
     """Validate flat and sectioned TOML inputs into a normalized config dict."""
-    cfg = _new_cfg()
+    cfg: dict[str, Any] = {"eq": {}, "present": set()}
+    for sec in _SECTIONS.keys() - _EQ_SECS:
+        cfg[sec] = {}
     for key, value in raw.items():
         if key in _SECTIONS and not (key == "diagnostics" and not isinstance(value, dict)):
             if not isinstance(value, dict):
@@ -204,25 +236,38 @@ def _preflight(cfg: dict[str, Any], source: Path | None) -> tuple[Path | None, P
     for sec, req in (("vmec", "path"), ("plasma", "formal_radius")):
         if _is_on(cfg, sec) and req not in cfg[sec]:
             raise ValueError(f"{sec}.{req} is required when [{sec}] is enabled")
+    diag = cfg["diagnostics"]
+    for parent, key in (
+        ("b20", "smooth_maximum_power"),
+        ("singularity", "angular_resolution"),
+        ("singularity", "newton_iterations"),
+    ):
+        if key in diag and not diag.get(parent):
+            raise ValueError(f"diagnostics.{key} requires diagnostics.{parent} = true")
     vmec_on, vmex_on = _is_on(cfg, "vmec"), _is_on(cfg, "vmex")
-    o1, o2 = vmec_on and cfg["vmec"].get("order"), vmex_on and cfg["vmex"].get("order")
-    if o1 and o2 and o1 != o2:
-        raise ValueError("vmec.order and vmex.order must match when both are enabled")
-    j_raw, n_raw = cfg["output"].get("json"), cfg["output"].get("npz")
-    json_p = Path(j_raw) if j_raw else None
-    npz_p = Path(n_raw if n_raw.endswith(".npz") else f"{n_raw}.npz") if n_raw else None
-    seen: dict[Path, str] = {}
+    if vmec_on and vmex_on:
+        for key in ("order", "r"):
+            v1, v2 = cfg["vmec"].get(key), cfg["vmex"].get(key)
+            if v1 is not None and v2 is not None and v1 != v2:
+                raise ValueError(f"vmec.{key} and vmex.{key} must match when both are enabled")
+    json_p = Path(j) if (j := cfg["output"].get("json")) else None
+    npz_p = (
+        Path(n if n.endswith(".npz") else f"{n}.npz") if (n := cfg["output"].get("npz")) else None
+    )
+    seen: dict[Any, str] = {}
     for label, p in (
         ("input TOML", source),
         ("vmec.path", Path(cfg["vmec"]["path"]) if vmec_on else None),
         ("output.json", json_p),
         ("output.npz", npz_p),
     ):
-        if p is not None:
-            res = p.resolve()
-            if res in seen:
-                raise ValueError(f"Output path collision between {seen[res]} and {label}: {res}")
-            seen[res] = label
+        if p is None:
+            continue
+        st = p.stat() if p.exists() else None
+        for ident in (p.resolve(), (st.st_dev, st.st_ino)) if st else (p.resolve(),):
+            if ident in seen:
+                raise ValueError(f"Output path collision between {seen[ident]} and {label}: {p}")
+            seen[ident] = label
     return json_p, npz_p
 
 
@@ -246,15 +291,16 @@ def _vmex_forces(problem: Any, eq_vmex: Any) -> dict[str, Any]:
     sol = getattr(eq_vmex, "solution", None)
     state, runtime = getattr(sol, "state", None), getattr(sol, "runtime", None)
     if state is None or runtime is None:
-        return {"converged": True}
+        raise RuntimeError("VMEX did not retain state and runtime required to verify convergence")
     import vmex
 
     _, forces, _ = vmex.implicit.evaluate_forces(state, runtime)
     fsq = _pick(forces, "fsqr fsqz fsql")
     p_in = getattr(problem, "input", None)
     tol = float(p_in.ftol_array[-1]) if p_in is not None else float(problem.ftol)
-    if not (math.isfinite(max(fsq.values())) and max(fsq.values()) <= tol):
-        raise ValueError(f"VMEX solve did not converge ({max(fsq.values()):.3e} > {tol:.3e})")
+    for name, val in fsq.items():
+        if not (math.isfinite(val) and 0.0 <= val <= tol):
+            raise RuntimeError(f"VMEX solve did not converge ({name}={val:.3e}, ftol={tol:.3e})")
     return {"converged": True, **fsq}
 
 
@@ -349,9 +395,10 @@ def execute_config(cfg: dict[str, Any]) -> tuple[dict[str, Any], dict[str, np.nd
             _save(arr, want, obj, k, "plasma_")
     vmec_on, vmex_on = _is_on(cfg, "vmec"), _is_on(cfg, "vmex")
     exp_sol, exp_order = _export_sol(sol, cfg, vmec_on, vmex_on) if vmec_on | vmex_on else (sol, "")
+    shared_r = (vmec_on and cfg["vmec"].get("r")) or (vmex_on and cfg["vmex"].get("r")) or None
     if vmec_on:
         vcfg = cfg["vmec"]
-        vkw = _sub(vcfg, _VMEC_K)
+        vkw = {**_sub(vcfg, _VMEC_K), **({"r": shared_r} if shared_r is not None else {})}
         if vp := _sub(vcfg, _VMEC_P):
             vkw["parameters"] = vp
         exp = nax.to_vmec(exp_sol, vcfg["path"], **vkw)
@@ -364,7 +411,8 @@ def execute_config(cfg: dict[str, Any]) -> tuple[dict[str, Any], dict[str, np.nd
         }
         _save(arr, want, exp.boundary, "RBC RBS ZBC ZBS", "vmec_")
     if vmex_on:
-        problem = nax.to_vmex_problem(exp_sol, **_sub(cfg["vmex"], _VMEX_K))
+        xkw = {**_sub(cfg["vmex"], _VMEX_K), **({"r": shared_r} if shared_r is not None else {})}
+        problem = nax.to_vmex_problem(exp_sol, **xkw)
         eq_vmex = problem.solve()
         q = eq_vmex.quantities
         res["vmex"] = {
@@ -417,7 +465,7 @@ def run() -> None:
     src = Path(args.case) if args.case is not None else None
     label = args.case or (f"preset:{args.preset}" if args.preset else "cli")
     try:
-        cfg = parse_toml_config(tomllib.loads(src.read_text("utf-8"))) if src else _new_cfg()
+        cfg = parse_toml_config(tomllib.loads(src.read_text("utf-8")) if src else {})
         _apply_cli(cfg, args)
         json_p, npz_p = _preflight(cfg, src)
         result, arrays = execute_config(cfg)

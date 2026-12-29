@@ -129,8 +129,8 @@ pretty = true
 When `[vmec]` or `[vmex]` is configured without an explicit `order`, second-order
 solutions are automatically upgraded via `solve_third_order` so exported boundaries
 include the third-order flux-surface correction. When both `[vmec]` and `[vmex]` are
-enabled in the same run, they share one export order and disagreeing `order` values are
-rejected.
+enabled in the same run, they share one export order and radius `r`, and disagreeing
+values are rejected before solving.
 
 Run `nearax --list-presets` to print bundled paper presets, or override any TOML key from
 the command line with repeatable `--set section.key=value` options (parsed as TOML, so
