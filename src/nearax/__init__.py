@@ -16,6 +16,7 @@ from nearax.diagnostics import (
     mercier_diagnostics,
     optimal_B2c_value,
     optimize_B2c,
+    qi_second_order_diagnostics,
     singularity_diagnostics,
     total_field_jet,
 )
@@ -29,6 +30,7 @@ from nearax.models import (
     NearAxisSolution,
     QiFirstOrder,
     QiInputs,
+    QiSecondOrderDiagnostics,
     RootSolveReport,
     SecondOrderData,
     SingularityDiagnostics,
@@ -46,8 +48,14 @@ from nearax.plasma import (
     plasma_hessian_on_axis,
     regularized_axis_integral,
 )
-from nearax.second_order import second_order_residuals
+from nearax.second_order import (
+    evaluate_qi_X2,
+    project_qi_X2_splines,
+    qi_turning_point_consistency,
+    second_order_residuals,
+)
 from nearax.solvers import RootSolveOptions
+from nearax.spectral import even_periodic_spline, odd_periodic_spline
 from nearax.third_order import solve_third_order
 from nearax.vmec import (
     VmecBoundary,
@@ -77,9 +85,10 @@ __all__ = [
     "PlasmaFieldData",
     "PlasmaGradientData",
     "PlasmaHessianData",
-    "Qic",
     "QiFirstOrder",
     "QiInputs",
+    "QiSecondOrderDiagnostics",
+    "Qic",
     "Qsc",
     "RootSolveOptions",
     "RootSolveReport",
@@ -93,14 +102,20 @@ __all__ = [
     "VmexProblem",
     "VmexRadialQuantities",
     "b20_diagnostics",
+    "evaluate_qi_X2",
+    "even_periodic_spline",
     "mercier_diagnostics",
     "near_axis",
+    "odd_periodic_spline",
     "optimal_B2c_value",
     "optimize_B2c",
     "plasma_current_source",
     "plasma_field_on_axis",
     "plasma_gradient_on_axis",
     "plasma_hessian_on_axis",
+    "project_qi_X2_splines",
+    "qi_second_order_diagnostics",
+    "qi_turning_point_consistency",
     "regularized_axis_integral",
     "second_order_residuals",
     "singularity_diagnostics",

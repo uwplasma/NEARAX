@@ -20,7 +20,13 @@ from nearax.solvers import (
     _linear_columns_converged,
     implicit_dense_linear_solve,
 )
-from nearax.spectral import _untwist, fourier_interpolate, periodic_antiderivative
+from nearax.spectral import (
+    _untwist,
+    even_periodic_spline,
+    fourier_interpolate,
+    odd_periodic_spline,
+    periodic_antiderivative,
+)
 
 MU0 = 4e-7 * jnp.pi
 
@@ -286,8 +292,9 @@ def _solve_given_X2(first_order: NearAxisSolution, X2s: jax.Array, X2c: jax.Arra
 def _qi_X2_profiles(first_order: NearAxisSolution) -> tuple[jax.Array, jax.Array]:
     """Evaluate stellarator-symmetric QI ``(X2s, X2c)`` on the Boozer-angle grid.
 
-    ``X2c`` is odd in ``varphi`` (sine series, index 0 unused) and ``X2s`` is even
-    (cosine series), matching the signed-Frenet parity of a QI axis.
+    ``X2c`` is odd in ``varphi`` (sine modes plus optional odd periodic degree-7
+    spline on interior half-period knots) and ``X2s`` is even (cosine modes plus
+    optional even periodic degree-7 spline on ``[0, pi/nfp]``).
     """
 
     inputs = first_order.inputs
@@ -296,8 +303,103 @@ def _qi_X2_profiles(first_order: NearAxisSolution) -> tuple[jax.Array, jax.Array
     x2c_modes = jnp.atleast_1d(inputs.X2c_vals)
     x2s_modes = jnp.atleast_1d(inputs.X2s_vals)
     X2c = jnp.sin(varphi[:, None] * nfp * jnp.arange(x2c_modes.size)) @ x2c_modes
+    if (spline_c := inputs.X2c_spline.size) > 0:
+        knot_c = jnp.pi / nfp / (spline_c + 1)
+        X2c = X2c + odd_periodic_spline(inputs.X2c_spline, varphi / knot_c)
     X2s = jnp.cos(varphi[:, None] * nfp * jnp.arange(x2s_modes.size)) @ x2s_modes
+    if (spline_s := inputs.X2s_spline.size) > 0:
+        knot_s = jnp.pi / nfp / (spline_s - 1)
+        X2s = X2s + even_periodic_spline(inputs.X2s_spline, varphi / knot_s)
     return X2s, X2c
+
+
+def _qi_second_order_numerator(solution: NearAxisSolution) -> tuple[SimpleNamespace, jax.Array]:
+    """Return prepared r2 terms and the numerator ``N(varphi) = B0 kappa X2c_qi``."""
+
+    if solution.qi is None:
+        raise ValueError("Second-order QI construction requires a Qic solution.")
+    e = _prepare_second_order(solution)
+    B0 = e.B0
+    dB0 = e.D @ B0
+    d = solution.qi.d
+    alpha = solution.qi.alpha
+    c2a, s2a = jnp.cos(2 * alpha), jnp.sin(2 * alpha)
+    # B2c_qi = B0 * kappa * X2c_qi + B0 * (T2c cos 2a + T2s sin 2a)
+    # Setting B2c_qi = 0.25 * d/dvarphi (B0^2 d^2 / B0') = 0.5 B0 d^2 + 0.25 B0^2 (d^2 / B0')'
+    # cancels the 0.5 B0 d^2 part from T2c cos 2a + T2s sin 2a identically.
+    numerator = 0.25 * B0**2 * (e.D @ (d**2 / dB0)) + B0 * (
+        0.5 * d**2 - (e.T2c * c2a + e.T2s * s2a)
+    )
+    return e, numerator
+
+
+def qi_turning_point_consistency(solution: NearAxisSolution) -> tuple[jax.Array, jax.Array]:
+    """Evaluate the second-order QI turning-point regularity condition at ``varphi = 0, pi/nfp``.
+
+    Returns ``(values, residual)`` where ``values`` has shape ``(2,)`` and
+    ``residual = sum(values**2)``. Vanishing values ensure ``X2c_qi = N / (B0 kappa)``
+    is nonsingular across the curvature zeros.
+    """
+
+    _, numerator = _qi_second_order_numerator(solution)
+    period = 2 * jnp.pi / solution.inputs.axis.nfp
+    phi0 = solution.geometry.samples.phi[0]
+    targets = jnp.stack((-phi0, 0.5 * period - phi0))
+    values = fourier_interpolate(numerator, targets, period=period)
+    return values, jnp.sum(values**2)
+
+
+def evaluate_qi_X2(
+    solution: NearAxisSolution, *, X2s_qi: jax.Array | float = 0.0
+) -> tuple[jax.Array, jax.Array]:
+    """Analytically construct ``(X2c, X2s)`` satisfying the second-order QI ``B2c_qi`` condition.
+
+    Works on any first- or higher-order ``Qic`` solution whose turning-point
+    consistency residual is small. ``X2s_qi`` is the free even shaping profile in
+    the QI frame (scalar or grid array of length ``nphi``).
+    """
+
+    e, numerator = _qi_second_order_numerator(solution)
+    X2c_qi = numerator / (e.B0 * e.kappa)
+    X2s_qi_arr = jnp.broadcast_to(jnp.asarray(X2s_qi, dtype=X2c_qi.dtype), X2c_qi.shape)
+    X2s, X2c = _untwist(X2s_qi_arr, X2c_qi, 2 * solution.qi.alpha)
+    return X2c, X2s
+
+
+def project_qi_X2_splines(
+    solution: NearAxisSolution,
+    *,
+    n_knots_c: int = 8,
+    n_knots_s: int = 9,
+    X2s_qi: jax.Array | float = 0.0,
+) -> tuple[jax.Array, jax.Array]:
+    """Project the analytical QI ``(X2c, X2s)`` profiles onto periodic degree-7 spline knots.
+
+    Returns ``(X2c_spline, X2s_spline)`` directly passable to :func:`nearax.Qic`.
+    """
+
+    if not isinstance(n_knots_c, int) or isinstance(n_knots_c, bool) or n_knots_c < 1:
+        raise ValueError("n_knots_c must be an integer >= 1.")
+    if not isinstance(n_knots_s, int) or isinstance(n_knots_s, bool) or n_knots_s < 2:
+        raise ValueError("n_knots_s must be an integer >= 2.")
+    X2c, X2s = evaluate_qi_X2(solution, X2s_qi=X2s_qi)
+    nfp = solution.inputs.axis.nfp
+    varphi = solution.geometry.varphi
+    knot_c = jnp.pi / nfp / (n_knots_c + 1)
+    knot_s = jnp.pi / nfp / (n_knots_s - 1)
+    basis_c = jax.jacfwd(lambda v: odd_periodic_spline(v, varphi / knot_c))(
+        jnp.zeros(n_knots_c, dtype=X2c.dtype)
+    )
+    basis_s = jax.jacfwd(lambda v: even_periodic_spline(v, varphi / knot_s))(
+        jnp.zeros(n_knots_s, dtype=X2s.dtype)
+    )
+    # Solve the normal equations for exact differentiable L2 spline projection.
+    weights = solution.geometry.d_varphi_d_phi
+    w_basis_c = basis_c * weights[:, None]
+    w_basis_s = basis_s * weights[:, None]
+    X2c_spline = jnp.linalg.solve(basis_c.T @ w_basis_c, w_basis_c.T @ X2c)
+    X2s_spline = jnp.linalg.solve(basis_s.T @ w_basis_s, w_basis_s.T @ X2s)
+    return X2c_spline, X2s_spline
 
 
 def _prepare_quasisymmetric(first_order: NearAxisSolution):

@@ -152,3 +152,31 @@ grad_iota = jax.grad(
 )(jnp.array([0.48, 0.52, 0.50, 0.54]))
 # [-0.28385, -0.21448, -0.15992, -0.22822]
 ```
+
+
+## Spline profiles and second-order QI diagnostics
+
+`Qic` accepts periodic degree-7 B-splines on uniform half-period knots in Boozer angle
+`varphi` for all stellarator-symmetric profile inputs:
+
+- `B0_spline`: even periodic degree-7 spline on `[0, pi/nfp]` (at least two knot values).
+  The reference field `inputs.B0` adds its exact period average.
+- `d_over_curvature_spline`: even periodic degree-7 spline on `[0, pi/nfp]` for `d / kappa`.
+- `X2c_spline`: odd periodic degree-7 spline vanishing at `0` and `pi/nfp`, given at
+  interior knots `k * pi / (nfp * (m + 1))` for `k = 1, ..., m`.
+- `X2s_spline`: even periodic degree-7 spline on `[0, pi/nfp]` (at least two knot values).
+
+The underlying differentiable helpers `even_periodic_spline` and `odd_periodic_spline` are
+exported at top level alongside three second-order QI tools:
+
+- `qi_turning_point_consistency(solution)` evaluates the turning-point regularity condition
+  at `varphi = 0` and `varphi = pi/nfp`.
+- `evaluate_qi_X2(solution, X2s_qi=0.0)` and `project_qi_X2_splines(solution, ...)`
+  analytically construct `(X2c, X2s)` satisfying the second-order QI `B2c` condition and
+  project them onto periodic degree-7 spline knots.
+- `qi_second_order_diagnostics(solution)` computes the QI-frame second-order field
+  harmonics `B2c_qi` and `B2s_qi`, their parity deviations, and the target `B2c_qi`
+  deviation.
+
+See `examples/18_second_order_qi_splines.py` and `examples/19_finite_beta_qi_r2_r3.py`
+(paired with `.toml` CLI decks) for vacuum and finite-beta `r2`/`r3` workflows.

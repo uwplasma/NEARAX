@@ -14,9 +14,21 @@ import jax
 import jax.numpy as jnp
 
 from nearax.geometry import cylindrical_vector_to_cartesian
-from nearax.models import FieldJet, MercierDiagnostics, NearAxisSolution, SingularityDiagnostics
-from nearax.second_order import MU0, _safe_sqrt, _solve_affine_B20_pair
+from nearax.models import (
+    FieldJet,
+    MercierDiagnostics,
+    NearAxisSolution,
+    QiSecondOrderDiagnostics,
+    SingularityDiagnostics,
+)
+from nearax.second_order import (
+    MU0,
+    _safe_sqrt,
+    _solve_affine_B20_pair,
+    qi_turning_point_consistency,
+)
 from nearax.solvers import _largest
+from nearax.spectral import fourier_interpolate
 
 
 def _safe_complex_abs(value: jax.Array) -> jax.Array:
@@ -691,4 +703,49 @@ def optimize_B2c(
         projected_response_norm_squared=denominator,
         affine_reconstruction_error=reconstruction_error,
         degenerate=degenerate,
+    )
+
+
+def qi_second_order_diagnostics(solution: NearAxisSolution) -> QiSecondOrderDiagnostics:
+    """Evaluate second-order QI omnigenity deviations and turning-point consistency.
+
+    Rotates ``(B2c, B2s)`` into the QI angle frame ``theta - alpha`` and compares
+    ``B2c_qi`` against ``(1/4) d/dvarphi (B0^2 d^2 / B0')``, ``B20`` against even
+    parity, and ``B2s_qi`` against odd parity.
+    """
+
+    r2 = solution.second_order
+    if solution.qi is None or r2 is None:
+        raise ValueError("A second-order Qic solution is required for QI r2 diagnostics.")
+    B0 = solution.qi.B0
+    d = solution.qi.d
+    alpha = solution.qi.alpha
+    D = solution.geometry.d_d_varphi
+    c2a, s2a = jnp.cos(2 * alpha), jnp.sin(2 * alpha)
+    B2c_qi = r2.B2c * c2a + r2.B2s * s2a
+    B2s_qi = r2.B2s * c2a - r2.B2c * s2a
+    dB0 = D @ B0
+    B2c_qi_target = 0.25 * (D @ (B0**2 * d**2 / dB0))
+
+    period = 2 * jnp.pi / solution.inputs.axis.nfp
+    phi = solution.geometry.samples.phi
+    mirrored_offset = -(phi + phi[0])
+    B20_mirror = fourier_interpolate(r2.B20, mirrored_offset, period=period)
+    B2s_qi_mirror = fourier_interpolate(B2s_qi, mirrored_offset, period=period)
+    B20_even_deviation = r2.B20 - B20_mirror
+    B2c_qi_deviation = B2c_qi - B2c_qi_target
+    B2s_qi_deviation = B2s_qi + B2s_qi_mirror
+    tp_values, tp_residual = qi_turning_point_consistency(solution)
+    return QiSecondOrderDiagnostics(
+        B2c_qi=B2c_qi,
+        B2s_qi=B2s_qi,
+        B2c_qi_target=B2c_qi_target,
+        B20_even_deviation=B20_even_deviation,
+        B2c_qi_deviation=B2c_qi_deviation,
+        B2s_qi_deviation=B2s_qi_deviation,
+        B20_qi_deviation_max=_largest(jnp.abs(B20_even_deviation)),
+        B2c_qi_deviation_max=_largest(jnp.abs(B2c_qi_deviation)),
+        B2s_qi_deviation_max=_largest(jnp.abs(B2s_qi_deviation)),
+        turning_point_values=tp_values,
+        turning_point_residual=tp_residual,
     )

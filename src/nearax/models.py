@@ -9,6 +9,7 @@ import jax
 import jax.numpy as jnp
 
 from nearax.geometry import Axis, is_array_like
+from nearax.spectral import even_periodic_spline
 
 if TYPE_CHECKING:
     from nearax.geometry import AxisGeometry
@@ -105,6 +106,24 @@ class FieldJet:
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True)
+class QiSecondOrderDiagnostics:
+    """Second-order quasi-isodynamic omnigenity and turning-point consistency metrics."""
+
+    B2c_qi: jax.Array
+    B2s_qi: jax.Array
+    B2c_qi_target: jax.Array
+    B20_even_deviation: jax.Array
+    B2c_qi_deviation: jax.Array
+    B2s_qi_deviation: jax.Array
+    B20_qi_deviation_max: jax.Array
+    B2c_qi_deviation_max: jax.Array
+    B2s_qi_deviation_max: jax.Array
+    turning_point_values: jax.Array
+    turning_point_residual: jax.Array
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True)
 class SingularityDiagnostics:
     """First loss of regularity in the quadratic near-axis coordinate map."""
 
@@ -186,8 +205,11 @@ class QiInputs:
     d_over_curvature_spline: jax.Array = field(default_factory=lambda: jnp.zeros(0))
     k_second_order_SS: jax.Array = field(default_factory=lambda: jnp.asarray(0.0))
     p2: jax.Array = field(default_factory=lambda: jnp.asarray(0.0))
+    B0_spline: jax.Array = field(default_factory=lambda: jnp.zeros(0))
     X2c_vals: jax.Array = field(default_factory=lambda: jnp.zeros(1))
     X2s_vals: jax.Array = field(default_factory=lambda: jnp.zeros(1))
+    X2c_spline: jax.Array = field(default_factory=lambda: jnp.zeros(0))
+    X2s_spline: jax.Array = field(default_factory=lambda: jnp.zeros(0))
     order: int = field(default=1, metadata={"static": True})
     B2s: ClassVar[float] = 0.0
 
@@ -207,12 +229,23 @@ class QiInputs:
     @property
     def B0(self) -> jax.Array:
         """Constant reference field: the toroidal flux is ``spsi * B0 * r**2 / 2``."""
-        return self.B0_vals[0]
+        mean = self.B0_vals[0]
+        if (n := self.B0_spline.size) > 0:
+            # Exact period average of an even periodic B-spline on uniform half-period knots.
+            spline_mean = (
+                0.5 * self.B0_spline[0] + jnp.sum(self.B0_spline[1:-1]) + 0.5 * self.B0_spline[-1]
+            ) / (n - 1)
+            mean = mean + spline_mean
+        return mean
 
     def field_strength(self, varphi: jax.Array) -> jax.Array:
         """On-axis field strength at Boozer toroidal angles ``varphi``."""
         modes = self.axis.nfp * jnp.arange(self.B0_vals.size)
-        return jnp.cos(varphi[:, None] * modes) @ self.B0_vals
+        value = jnp.cos(varphi[:, None] * modes) @ self.B0_vals
+        if (n := self.B0_spline.size) > 0:
+            knot = jnp.pi / self.axis.nfp / (n - 1)
+            value = value + even_periodic_spline(self.B0_spline, varphi / knot)
+        return value
 
 
 @jax.tree_util.register_dataclass

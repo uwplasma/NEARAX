@@ -68,10 +68,10 @@ _SECTIONS: dict[str, frozenset[str]] = {
     "equilibrium": _fs("kind preset etabar B0 nphi sG spsi order diagnostics sigma0 I2 p2"),
     "axis": _fs("rc rs zc zs nfp"),
     "qi": _QIC_ONLY,
-    "second_order": _fs("B2c B2s p2 I2 X2c_vals X2s_vals"),
+    "second_order": _fs("B2c B2s p2 I2 X2c_vals X2s_vals X2c_spline X2s_spline"),
     "solver": _sig(nax.RootSolveOptions),
     "optimize": _fs("enabled") | _OPT_K,
-    "diagnostics": _fs("b20 smooth_maximum_power mercier singularity residuals")
+    "diagnostics": _fs("b20 smooth_maximum_power mercier singularity residuals qi_r2")
     | _fs("angular_resolution newton_iterations"),
     "field_jet": _fs("enabled"),
     "plasma": _fs("enabled") | _PLASMA_K,
@@ -99,12 +99,16 @@ _RULES: dict[str, _Rule] = {
         ("ntheta mpol nstep max_iterations", *_POS_INT),
         ("ntor ntor_max max_steps max_backtracking_steps newton_iterations", *_N0),
         ("diagnostics enabled exact_condition_number b20 mercier", *_BL),
-        ("singularity residuals multigrid pretty", *_BL),
+        ("singularity residuals qi_r2 multigrid pretty", *_BL),
         ("preset path json npz", lambda v: type(v) is str and bool(v), "a nonempty string"),
         ("rc rs zc zs B0_vals d_svals label_svals X2c_vals qs_surfaces", *_FA),
-        ("ftol_array", _NUMS1, "an array of at least 1 finite numbers"),
+        ("ftol_array X2c_spline", _NUMS1, "an array of at least 1 finite numbers"),
         ("ns_array niter_array", _seq(_int, 1), "an array of at least 1 integers"),
-        ("d_over_curvature_spline", _seq(_num, 2), "an array of at least 2 finite numbers"),
+        (
+            "B0_spline d_over_curvature_spline X2s_spline",
+            _seq(_num, 2),
+            "an array of at least 2 finite numbers",
+        ),
         ("d_over_curvature X2s_vals", lambda v: _num(v) or _NUMS1(v), "a number or nonempty array"),
         ("inflection_modes", _seq(_int, 2, 2), "an array of two integers"),
         ("kind", _one_of("qsc", "qic"), "'qsc' or 'qic'"),
@@ -377,6 +381,11 @@ def execute_config(cfg: dict[str, Any]) -> tuple[dict[str, Any], dict[str, np.nd
         _save(arr, want, sing, "r_singularity_vs_varphi theta_singularity_vs_varphi")
     if d.get("residuals"):
         res["second_order_max_residual"] = float(nax.second_order_residuals(sol).maximum_absolute)
+    if d.get("qi_r2"):
+        res["qi_r2"] = _pick(
+            nax.qi_second_order_diagnostics(sol),
+            "B20_qi_deviation_max B2c_qi_deviation_max B2s_qi_deviation_max turning_point_residual",
+        )
     if _is_on(cfg, "field_jet"):
         jet = nax.total_field_jet(sol)
         res["field_jet"] = {

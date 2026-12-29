@@ -1,0 +1,33 @@
+# Paired CLI deck for examples/19_finite_beta_qi_r2_r3.py
+# Run with: nearax examples/19_finite_beta_qi_r2_r3.toml --pretty
+
+[equilibrium]
+kind = "qic"
+order = "r3"
+nphi = 121
+p2 = -1500000.0
+
+[axis]
+rc = [1.0, 0.0, -0.08919001, 0.0, 0.00907321, 0.0, -0.00050709]
+zs = [0.0, 0.0, -0.07985551, 0.0, 0.01101335, 0.0, -0.00031790]
+nfp = 2
+
+[qi]
+B0_vals = [1.0, 0.16]
+d_over_curvature_spline = [0.46, 0.56, 0.64, 0.56, 0.46]
+omn_method = "simple-fourier"
+k_buffer = 2
+inflection_modes = [6, 1]
+
+[second_order]
+X2c_spline = [0.18, 0.32, 0.24, 0.10]
+X2s_spline = [0.15, 0.05, -0.10, -0.05, -0.15]
+
+[diagnostics]
+b20 = true
+singularity = true
+residuals = true
+qi_r2 = true
+
+[field_jet]
+enabled = true
