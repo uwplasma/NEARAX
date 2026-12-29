@@ -323,14 +323,140 @@ def test_gradients_match_finite_differences(objective, point, step):
     )
 
 
-def test_second_order_refuses_quasi_isodynamic_fields():
-    solution = nax.Qic(
-        rc=(1.0, 0.0, -0.2),
-        zs=(0.0, 0.0, 0.35),
-        B0_vals=(1.0, 0.16),
-        d_svals=(0.0, 1.08, 0.26, 0.46),
-        omn_method="buffer",
-        nphi=31,
+def test_qic_second_and_third_order_equations_symmetry_and_diagnostics():
+    """Qic r2/r3 satisfies A.2 and flux equations, finite-p2 parity, and field-jet checks."""
+
+    from nearax.spectral import fourier_interpolate
+
+    base = dict(
+        rc=(1.0, 0.0, -0.2, 0.0),
+        zs=(0.0, 0.0, 0.35, 0.0),
+        nfp=1,
+        B0_vals=(1.2, 0.15, 0.02),
+        d_over_curvature=(0.6, 0.05),
+        omn_method="simple-fourier",
+        k_buffer=3,
+        p2=-2e5,
+        I2=0.25,
+        X2c_vals=(0.0, 0.05, -0.02),
+        X2s_vals=(0.04, 0.03),
+        nphi=101,
     )
-    with pytest.raises(ValueError, match="not available yet for quasi-isodynamic"):
-        solve_second_order(solution)
+    q1 = nax.Qic(**base, order="r1")
+    q2 = nax.Qic(**base, order="r2")
+    q3 = nax.Qic(**base, order="r3", diagnostics=True)
+
+    # Sequential upgrade matches integrated Qic(..., order="r3").
+    q3_seq = nax.solve_third_order(solve_second_order(q1))
+    assert q3.order == "r3" and q3_seq.order == "r3"
+    np.testing.assert_allclose(q3.B20, q3_seq.B20, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(
+        q3.flux_constraint_coefficient, q3_seq.flux_constraint_coefficient, rtol=1e-13, atol=1e-13
+    )
+
+    assert bool(q2.linear_report.converged) and bool(q2.beta_1_report.converged)
+    assert float(nax.second_order_residuals(q2).maximum_absolute) < 1e-11
+    assert float(q3.flux_constraint_residual) < 1e-12
+    assert float(q3.consistency_error) < 1e-12
+    assert float(jnp.max(jnp.abs(q3.X3s1))) > 1e-3
+    np.testing.assert_allclose(q3.X3s1, q3.X1s * q3.flux_constraint_coefficient, atol=1e-14)
+    np.testing.assert_allclose(q3.X3c1, q3.X1c * q3.flux_constraint_coefficient, atol=1e-14)
+
+    # Shifted-grid beta_0(phi=0) = 0 preserves exact stellarator symmetry at finite p2.
+    period = 2 * np.pi / q2.nfp
+    phi0 = q2.phi[0]
+    assert abs(float(fourier_interpolate(q2.beta_0, -phi0, period=period))) < 1e-14
+    xs = jnp.asarray((0.3, 0.7, 1.2))
+    vp = fourier_interpolate(q2.beta_0, xs - phi0, period=period)
+    vm = fourier_interpolate(q2.beta_0, -xs - phi0, period=period)
+    np.testing.assert_allclose(vp, -vm, atol=1e-12)
+    assert not bool(q2.lasym) and not bool(q3.lasym)
+
+    b2 = nax.vmec_boundary(q2, 0.02, ntheta=24, mpol=6, ntor=8)
+    b3 = nax.vmec_boundary(q3, 0.02, ntheta=24, mpol=6, ntor=8)
+    assert float(jnp.max(jnp.abs(b2.RBS))) < 1e-13
+    assert float(jnp.max(jnp.abs(b2.ZBC))) < 1e-13
+    assert float(jnp.max(jnp.abs(b3.RBS))) < 1e-13
+    assert float(jnp.max(jnp.abs(b3.ZBC))) < 1e-13
+    assert float(jnp.max(jnp.abs(b3.R - b2.R))) > 1e-7
+
+    # Diagnostics: field_jet and singularity work; QS-only Mercier and optimize_B2c refuse cleanly.
+    fj = q3.field_jet
+    assert float(fj.maximum_field_error) < 1e-14
+    assert float(fj.maximum_gradient_error) < 1e-11
+    assert float(fj.maximum_divergence) < 1e-11
+    assert float(q3.r_singularity) > 0.1
+    with pytest.raises(NotImplementedError, match="quasisymmetric"):
+        nax.mercier_diagnostics(q2)
+    with pytest.raises(ValueError, match="quasisymmetric"):
+        nax.optimize_B2c(q2)
+
+
+@pytest.mark.parametrize("sG", (1, -1))
+@pytest.mark.parametrize("spsi", (1, -1))
+def test_qic_third_order_consistency_all_signs(sG, spsi):
+    """Generalized Q_QI and B0_cancel agree with the parent Jacobian for all (sG, spsi)."""
+
+    sol = nax.Qic(
+        rc=(1.0, 0.0, -0.2, 0.0),
+        zs=(0.0, 0.0, 0.35, 0.0),
+        nfp=1,
+        B0_vals=(1.2, 0.15),
+        d_over_curvature=(0.6, 0.05),
+        omn_method="simple-fourier",
+        k_buffer=3,
+        p2=-2e5,
+        I2=0.2,
+        sigma0=0.1,
+        X2c_vals=(0.0, 0.04),
+        X2s_vals=(0.03, -0.02),
+        sG=sG,
+        spsi=spsi,
+        order="r3",
+        nphi=91,
+    )
+    assert float(sol.flux_constraint_residual) < 1e-12
+    assert float(sol.consistency_error) < 1e-12
+
+
+def test_qic_r3_gradients_and_vmap():
+    """Qic r2/r3 supports jacfwd, jacrev, and vmap matching central finite differences."""
+
+    def objective(params):
+        p2, x2c1, x2s0 = params
+        sol = nax.Qic(
+            rc=(1.0, 0.0, -0.2, 0.0),
+            zs=(0.0, 0.0, 0.35, 0.0),
+            nfp=1,
+            B0_vals=(1.1, 0.12),
+            d_over_curvature=(0.6, 0.04),
+            omn_method="simple-fourier",
+            k_buffer=2,
+            p2=p2,
+            I2=0.15,
+            X2c_vals=jnp.stack((jnp.asarray(0.0), x2c1)),
+            X2s_vals=jnp.stack((x2s0, jnp.asarray(0.02))),
+            order="r3",
+            nphi=41,
+        )
+        return (
+            jnp.mean(sol.B20**2)
+            + jnp.mean(sol.B2c**2)
+            + jnp.mean(sol.flux_constraint_coefficient**2)
+        )
+
+    point = jnp.asarray((-1.5e5, 0.04, 0.03))
+    step = jnp.asarray((50.0, 1e-5, 1e-5))
+    value = jax.jit(objective)
+    fd = [(value(point + h) - value(point - h)) / (2 * h.sum()) for h in jnp.diag(step)]
+    for derivative in (jax.jacfwd, jax.jacrev):
+        np.testing.assert_allclose(
+            jax.jit(derivative(objective))(point) * step,
+            jnp.asarray(fd) * step,
+            rtol=1e-5,
+            atol=1e-8,
+        )
+    batch = jnp.stack((point, point + step))
+    np.testing.assert_allclose(
+        jax.jit(jax.vmap(objective))(batch), [value(p) for p in batch], rtol=1e-12
+    )

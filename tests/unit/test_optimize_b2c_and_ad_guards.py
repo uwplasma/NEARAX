@@ -207,14 +207,18 @@ def test_optimize_B2c_single_lu_count_vmap_r3_and_monkeypatch(monkeypatch):
     np.testing.assert_allclose(vals, ref_vals, rtol=1e-12, atol=1e-12)
     np.testing.assert_allclose(grads, ref_grads, rtol=1e-11, atol=1e-11)
 
-    # order='r3' recomputation on QA.
+    # order='r3' recomputation on QA: solve_third_order updates order and optimize_B2c keeps r3.
     sol_r3 = nax.solve_third_order(seed)
-    sol_r3 = replace(sol_r3, inputs=replace(sol_r3.inputs, order=3))
+    assert sol_r3.order == "r3"
     res_r3 = nax.optimize_B2c(sol_r3)
+    assert res_r3.solution.third_order is not None and res_r3.solution.order == "r3"
     fresh = nax.solve_third_order(replace(res_r3.solution, third_order=None))
     np.testing.assert_allclose(
         res_r3.solution.flux_constraint_coefficient, fresh.flux_constraint_coefficient, rtol=1e-13
     )
+    # Even if inputs.order was manually left at 2, optimize_B2c checks solution.third_order.
+    mismatched = replace(sol_r3, inputs=replace(sol_r3.inputs, order=2))
+    assert nax.optimize_B2c(mismatched).solution.third_order is not None
 
     # Degenerate monkeypatched _affine_B20 preserves input B2c gradient.
     monkeypatch.setattr(

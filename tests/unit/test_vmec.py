@@ -361,6 +361,41 @@ def test_vmex_problem_builds_in_memory_and_exposes_quantities(fake_vmex):
     qi = nax.Qic(**axis, **field, d_svals=[0.0, 1.08, 0.26, 0.46], omn_method="buffer", nphi=51)
     assert make_problem(qi, qs_surfaces=None).qs_surfaces == ()
 
+    # Symmetric VMEX problems zero ~1e-16 FFT noise in rbs/zbc, matching to_vmec.
+    assert not problem.input.lasym
+    assert float(np.max(np.abs(problem.input.rbs))) == 0.0
+    assert float(np.max(np.abs(problem.input.zbc))) == 0.0
+    assert float(jnp.max(jnp.abs(problem.parameters.rbs))) == 0.0
+    assert float(jnp.max(jnp.abs(problem.parameters.zbc))) == 0.0
+
+    # QI r3 exports cleanly through to_vmex_problem with exact symmetry and r3 surface shifts.
+    qi_kw = dict(
+        rc=[1.0, 0.0, -0.2, 0.0],
+        zs=[0.0, 0.0, 0.35, 0.0],
+        nfp=1,
+        B0_vals=[1.2, 0.15],
+        d_over_curvature=[0.6, 0.05],
+        omn_method="simple-fourier",
+        k_buffer=3,
+        p2=-1e5,
+        I2=0.1,
+        X2c_vals=[0.0, 0.05],
+        X2s_vals=[0.04, 0.02],
+        nphi=51,
+    )
+    qi_r2_prob = make_problem(
+        nax.Qic(**qi_kw, order="r2"), qs_surfaces=None, ntheta=16, mpol=5, ntor=5
+    )
+    qi_r3_prob = make_problem(
+        nax.Qic(**qi_kw, order="r3"), qs_surfaces=None, ntheta=16, mpol=5, ntor=5
+    )
+    assert qi_r3_prob.qs_surfaces == ()
+    assert not qi_r3_prob.input.lasym
+    assert qi_r3_prob.finite_beta
+    assert float(np.max(np.abs(qi_r3_prob.input.rbs))) == 0.0
+    assert float(np.max(np.abs(qi_r3_prob.input.zbc))) == 0.0
+    assert float(np.max(np.abs(qi_r3_prob.input.rbc - qi_r2_prob.input.rbc))) > 1e-8
+
     asymmetric = make_problem(qa_solution(nphi=15, asymmetric=True), qs_surfaces=())
     assert asymmetric.input.lasym
     assert asymmetric.quantities().quasisymmetry.shape == (0,)

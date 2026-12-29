@@ -167,7 +167,7 @@ QI_LABELS = "buffer non-zone non-zone-smoother non-zone-fourier simple-fourier f
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True)
 class QiInputs:
-    """Normalized inputs to a first-order quasi-isodynamic solve; see :func:`nearax.Qic`."""
+    """Normalized inputs to a quasi-isodynamic solve; see :func:`nearax.Qic`."""
 
     axis: Axis
     B0_vals: jax.Array
@@ -185,13 +185,17 @@ class QiInputs:
     p_buffer: int = field(default=2, metadata={"static": True})
     d_over_curvature_spline: jax.Array = field(default_factory=lambda: jnp.zeros(0))
     k_second_order_SS: jax.Array = field(default_factory=lambda: jnp.asarray(0.0))
-    order: ClassVar[int] = 1
-    p2: ClassVar[float] = 0.0
+    p2: jax.Array = field(default_factory=lambda: jnp.asarray(0.0))
+    X2c_vals: jax.Array = field(default_factory=lambda: jnp.zeros(1))
+    X2s_vals: jax.Array = field(default_factory=lambda: jnp.zeros(1))
+    order: int = field(default=1, metadata={"static": True})
     B2s: ClassVar[float] = 0.0
 
     def __post_init__(self) -> None:
         if self.sG not in (-1, 1) or self.spsi not in (-1, 1):
             raise ValueError("sG and spsi must be +1 or -1.")
+        if self.order not in (1, 2, 3):
+            raise ValueError("order must be 1, 2, or 3.")
         if self.omn_method not in QI_LABELS:
             raise ValueError(f"omn_method must be one of {', '.join(QI_LABELS)}.")
         for name in ("k_buffer", "p_buffer"):
@@ -245,8 +249,12 @@ class SecondOrderData:
     Z20: jax.Array
     Z2s: jax.Array
     Z2c: jax.Array
+    beta_0: jax.Array
+    beta_1c: jax.Array
     beta_1s: jax.Array
     B20: jax.Array
+    B2c: jax.Array
+    B2s: jax.Array
     B20_mean: jax.Array
     B20_anomaly: jax.Array
     B20_residual: jax.Array
@@ -276,6 +284,7 @@ class SecondOrderData:
     Z20_untwisted: jax.Array
     Z2s_untwisted: jax.Array
     Z2c_untwisted: jax.Array
+    beta_1_report: LinearSolveReport | None = None
 
 
 @jax.tree_util.register_dataclass
@@ -399,6 +408,10 @@ class NearAxisSolution:
             return getattr(self.axis, name)
         if name in QiFirstOrder.__dataclass_fields__ and self.qi is not None:
             return getattr(self.qi, name)
+        if name in ("B2c", "B2s"):
+            second_order = object.__getattribute__(self, "second_order")
+            if second_order is not None:
+                return getattr(second_order, name)
         if name in ("etabar", "sigma0", "B0", "I2", "sG", "spsi", "nphi", "B2s", "B2c", "p2"):
             return getattr(self.inputs, name)
         if name in ("d_d_phi", "d_d_varphi", "d_l_d_phi"):
@@ -458,7 +471,7 @@ class NearAxisSolution:
 
         return replace(
             self,
-            mercier=self._require_mercier(),
+            mercier=self._require_mercier() if self.qi is None else None,
             field_jet=self._require_field_jet(),
             singularity=self._require_singularity(),
         )
@@ -505,12 +518,10 @@ class NearAxisSolution:
 
     @property
     def lasym(self) -> jax.Array:
-        return (
-            jnp.any(self.rs != 0)
-            | jnp.any(self.zc != 0)
-            | (self.sigma0 != 0)
-            | (self.inputs.order > 1 and self.B2s != 0)
+        asymmetric_b2s = (
+            self.inputs.B2s != 0 if self.qi is None and self.inputs.order > 1 else False
         )
+        return jnp.any(self.rs != 0) | jnp.any(self.zc != 0) | (self.sigma0 != 0) | asymmetric_b2s
 
     @property
     def curvature(self) -> jax.Array:

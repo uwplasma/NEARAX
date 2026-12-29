@@ -871,8 +871,15 @@ def _parameters_from_boundary(
     *,
     valid: jax.Array,
 ) -> Any:
+    symmetric = not bool(problem.input.lasym)
     coefficients = {
-        name.lower(): jnp.where(valid, getattr(boundary, name), jnp.nan)
+        name.lower(): jnp.where(
+            valid,
+            jnp.zeros_like(getattr(boundary, name))
+            if symmetric and name in ("RBS", "ZBC")
+            else getattr(boundary, name),
+            jnp.nan,
+        )
         for name in ("RBC", "RBS", "ZBC", "ZBS")
     }
     pressure_axis, phiedge, curtor = _near_axis_profiles(
@@ -1029,6 +1036,9 @@ def to_vmex_problem(
         np.asarray(jax.device_get(value))
         for value in (boundary.RBC, boundary.RBS, boundary.ZBC, boundary.ZBS)
     )
+    if not lasym:
+        rbs = np.zeros_like(rbs)
+        zbc = np.zeros_like(zbc)
     pressure_axis, phiedge, curtor = map(float, _near_axis_profiles(inputs, radius))
     am = np.zeros(21)
     am[:2] = (pressure_axis, -pressure_axis)

@@ -58,7 +58,7 @@ def _regular_map_vectors(
     normal = geometry.normal_cylindrical
     binormal = geometry.binormal_cylindrical
     d1 = solution.X1c[:, None] * normal + solution.Y1c[:, None] * binormal
-    d2 = solution.Y1s[:, None] * binormal
+    d2 = solution.X1s[:, None] * normal + solution.Y1s[:, None] * binormal
     h11 = (
         2 * (r2.X20 + r2.X2c)[:, None] * normal
         + 2 * (r2.Y20 + r2.Y2c)[:, None] * binormal
@@ -91,41 +91,66 @@ def total_field_jet(solution: NearAxisSolution) -> FieldJet:
 
     geometry = solution.geometry
     inputs = solution.inputs
-    length_scale = geometry.abs_G0_over_B0
+    D = geometry.d_d_varphi
+    length_scale = jnp.broadcast_to(jnp.asarray(geometry.abs_G0_over_B0), (inputs.nphi,))
+    B0 = jnp.broadcast_to(
+        jnp.asarray(inputs.B0 if solution.qi is None else solution.qi.B0), (inputs.nphi,)
+    )
     tangent = geometry.tangent_cylindrical
     d1, d2, h11, h12, h22 = _regular_map_vectors(solution)
 
     derivative = lambda vector: _differentiate_cylindrical_vector(vector, solution)  # noqa: E731
-    V0 = length_scale * tangent
+    V0 = length_scale[:, None] * tangent
+    dV0 = derivative(V0)
     V1 = derivative(d1) + solution.iotaN * d2
     V2 = derivative(d2) - solution.iotaN * d1
     V11 = derivative(h11) + 2 * solution.iotaN * h12
     V12 = derivative(h12) + solution.iotaN * (h22 - h11)
     V22 = derivative(h22) - 2 * solution.iotaN * h12
 
-    p0 = inputs.B0**2 / solution.G0
-    p1 = 2 * inputs.B0**2 * inputs.etabar / solution.G0
-    flux_term = inputs.B0**2 * (r2.G2 + solution.iota * inputs.I2) / solution.G0**2
-    C11 = (
-        inputs.B0**2 * inputs.etabar**2 + 2 * inputs.B0 * (r2.B20 + inputs.B2c)
-    ) / solution.G0 - flux_term
+    B1c = B0 * solution.curvature * solution.X1c
+    B1s = B0 * solution.curvature * solution.X1s
+    p0 = B0**2 / solution.G0
+    p1u = 2 * B0 * B1c / solution.G0
+    p1v = 2 * B0 * B1s / solution.G0
+    dp0 = jnp.zeros_like(p0) if solution.qi is None else D @ p0
+    d2p0 = jnp.zeros_like(p0) if solution.qi is None else D @ dp0
+    dp1u = jnp.zeros_like(p1u) if solution.qi is None else D @ p1u
+    dp1v = jnp.zeros_like(p1v) if solution.qi is None else D @ p1v
+    flux_term = B0**2 * (r2.G2 + solution.iota * inputs.I2) / solution.G0**2
+    C11 = (B1c**2 + 2 * B0 * (r2.B20 + r2.B2c)) / solution.G0 - flux_term
     # In u = r cos(theta), v = r sin(theta), the B2s term in B is 2 B2s u v.
-    C12 = 4 * inputs.B0 * inputs.B2s / solution.G0
-    C22 = 2 * inputs.B0 * (r2.B20 - inputs.B2c) / solution.G0 - flux_term
+    C12 = (2 * B1c * B1s + 4 * B0 * r2.B2s) / solution.G0
+    C22 = (B1s**2 + 2 * B0 * (r2.B20 - r2.B2c)) / solution.G0 - flux_term
 
     field_coordinate_gradient_cylindrical = jnp.stack(
-        (p0 * derivative(V0), p1 * V0 + p0 * V1, p0 * V2), axis=-1
+        (
+            dp0[:, None] * V0 + p0[:, None] * dV0,
+            p1u[:, None] * V0 + p0[:, None] * V1,
+            p1v[:, None] * V0 + p0[:, None] * V2,
+        ),
+        axis=-1,
     )
     field_coordinate_hessian_cylindrical = jnp.zeros(
         (inputs.nphi, 3, 3, 3), dtype=field_coordinate_gradient_cylindrical.dtype
     )
     coordinate_hessian_values = {
-        (0, 0): p0 * derivative(derivative(V0)),
-        (0, 1): p1 * derivative(V0) + p0 * derivative(V1),
-        (0, 2): p0 * derivative(V2),
-        (1, 1): 2 * C11[:, None] * V0 + 2 * p1 * V1 + p0 * V11,
-        (1, 2): C12 * V0 + p1 * V2 + p0 * V12,
-        (2, 2): 2 * C22[:, None] * V0 + p0 * V22,
+        (0, 0): d2p0[:, None] * V0 + 2 * dp0[:, None] * dV0 + p0[:, None] * derivative(dV0),
+        (0, 1): (
+            dp1u[:, None] * V0
+            + p1u[:, None] * dV0
+            + dp0[:, None] * V1
+            + p0[:, None] * derivative(V1)
+        ),
+        (0, 2): (
+            dp1v[:, None] * V0
+            + p1v[:, None] * dV0
+            + dp0[:, None] * V2
+            + p0[:, None] * derivative(V2)
+        ),
+        (1, 1): 2 * C11[:, None] * V0 + 2 * p1u[:, None] * V1 + p0[:, None] * V11,
+        (1, 2): C12[:, None] * V0 + p1u[:, None] * V2 + p1v[:, None] * V1 + p0[:, None] * V12,
+        (2, 2): 2 * C22[:, None] * V0 + 2 * p1v[:, None] * V2 + p0[:, None] * V22,
     }
     for (first, second), value in coordinate_hessian_values.items():
         field_coordinate_hessian_cylindrical = field_coordinate_hessian_cylindrical.at[
@@ -160,15 +185,19 @@ def total_field_jet(solution: NearAxisSolution) -> FieldJet:
 
     coordinate_jacobian = jnp.stack(
         (
-            length_scale * geometry.tangent_cartesian,
+            length_scale[:, None] * geometry.tangent_cartesian,
             _to_cartesian(d1, solution),
             _to_cartesian(d2, solution),
         ),
         axis=-1,
     )
     coordinate_hessian = jnp.zeros_like(field_coordinate_hessian)
+    d_length_scale = jnp.zeros_like(length_scale) if solution.qi is None else D @ length_scale
     map_hessian_values = {
-        (0, 0): length_scale**2 * solution.curvature[:, None] * geometry.normal_cartesian,
+        (0, 0): (
+            d_length_scale[:, None] * geometry.tangent_cartesian
+            + (length_scale**2 * solution.curvature)[:, None] * geometry.normal_cartesian
+        ),
         (0, 1): _to_cartesian(derivative(d1), solution),
         (0, 2): _to_cartesian(derivative(d2), solution),
         (1, 1): _to_cartesian(h11, solution),
@@ -194,7 +223,7 @@ def total_field_jet(solution: NearAxisSolution) -> FieldJet:
         inverse_coordinate_jacobian,
         inverse_coordinate_jacobian,
     )
-    field = p0 * _to_cartesian(V0, solution)
+    field = p0[:, None] * _to_cartesian(V0, solution)
 
     frenet_basis = jnp.stack(
         (geometry.normal_cartesian, geometry.binormal_cartesian, geometry.tangent_cartesian),
@@ -206,7 +235,7 @@ def total_field_jet(solution: NearAxisSolution) -> FieldJet:
     hessian_frenet = jnp.transpose(field_first_frenet, (0, 2, 3, 1))
 
     norm_squared = jnp.sum(hessian**2, axis=(1, 2, 3))
-    inverse_scale_vs_varphi = _safe_sqrt(_safe_sqrt(norm_squared) / (4 * inputs.B0))
+    inverse_scale_vs_varphi = _safe_sqrt(_safe_sqrt(norm_squared) / (4 * B0))
     coordinate_determinant = jnp.linalg.det(coordinate_jacobian)
     divergence = jnp.trace(gradient, axis1=1, axis2=2)
     divergence_gradient = jnp.einsum("niik->nk", hessian)
@@ -238,8 +267,9 @@ def _determinant_coefficients(
     d1, d2, h11, h12, h22 = _regular_map_vectors(solution)
     derivative = lambda vector: _differentiate_cylindrical_vector(vector, solution)  # noqa: E731
     cartesian = lambda vector: _to_cartesian(vector, solution)  # noqa: E731
+    length_scale_vec = jnp.broadcast_to(jnp.asarray(length_scale), (solution.inputs.nphi,))[:, None]
     arguments = (
-        cartesian(length_scale * geometry.tangent_cylindrical),
+        cartesian(length_scale_vec * geometry.tangent_cylindrical),
         cartesian(d1),
         cartesian(d2),
         cartesian(derivative(d1)),
@@ -432,6 +462,10 @@ def mercier_diagnostics(solution: NearAxisSolution) -> MercierDiagnostics:
     r2 = solution.second_order
     if r2 is None:
         raise ValueError("A second-order solution is required for Mercier diagnostics.")
+    if solution.qi is not None:
+        raise NotImplementedError(
+            "Mercier diagnostics currently support quasisymmetric solutions only."
+        )
 
     inputs = solution.inputs
     geometry = solution.geometry
@@ -643,7 +677,7 @@ def optimize_B2c(
         solution, degeneracy_tolerance
     )
     optimal = reconstruct(optimum)
-    if solution.inputs.order == 3:
+    if solution.third_order is not None:
         from nearax.third_order import solve_third_order
 
         optimal = solve_third_order(optimal)

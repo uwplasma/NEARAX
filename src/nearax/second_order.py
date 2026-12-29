@@ -20,7 +20,7 @@ from nearax.solvers import (
     _linear_columns_converged,
     implicit_dense_linear_solve,
 )
-from nearax.spectral import _untwist, periodic_antiderivative
+from nearax.spectral import _untwist, fourier_interpolate, periodic_antiderivative
 
 MU0 = 4e-7 * jnp.pi
 
@@ -75,14 +75,18 @@ def _prepare_second_order(first_order: NearAxisSolution) -> SimpleNamespace:
 
     beta_1_report = None
     if first_order.qi is None:  # constant B0: beta_0 = beta_1c = 0 and (A54)
-        beta_0 = beta_1c = 0.0
+        beta_0 = beta_1c = jnp.asarray(0.0, dtype=X1c.dtype)
         sign_product = inputs.sG * inputs.spsi
         beta_1s = -4 * sign_product * MU0 * inputs.p2 * inputs.etabar * lp / (iotaN * B0**2)
     else:
+        period = 2 * jnp.pi / inputs.axis.nfp
         pressure = MU0 * inputs.p2 * G0 / Bbar
-        beta_0 = periodic_antiderivative(  # (A51), zero at the first grid point
-            2 * pressure * (1 / B0**2 - mean_inverse_B2) * dvp, period=2 * jnp.pi / inputs.axis.nfp
+        beta_0 = periodic_antiderivative(  # (A51)
+            2 * pressure * (1 / B0**2 - mean_inverse_B2) * dvp, period=period
         )
+        samples = getattr(geometry, "samples", None)
+        if samples is not None:
+            beta_0 = beta_0 - fourier_interpolate(beta_0, -samples.phi[0], period=period)
         identity = jnp.eye(X1c.size)
         beta_1, beta_1_report = implicit_dense_linear_solve(  # (A52)
             jnp.block([[D, iotaN * identity], [-iotaN * identity, D]]),
@@ -281,13 +285,30 @@ def _solve_given_X2(first_order: NearAxisSolution, X2s: jax.Array, X2c: jax.Arra
     return fields, report, e.beta_1_report
 
 
+def _qi_X2_profiles(first_order: NearAxisSolution) -> tuple[jax.Array, jax.Array]:
+    """Evaluate stellarator-symmetric QI ``(X2s, X2c)`` on the Boozer-angle grid.
+
+    ``X2c`` is odd in ``varphi`` (sine series, index 0 unused) and ``X2s`` is even
+    (cosine series), matching the signed-Frenet parity of a QI axis.
+    """
+
+    inputs = first_order.inputs
+    nfp = inputs.axis.nfp
+    varphi = first_order.geometry.varphi
+    x2c_modes = jnp.atleast_1d(inputs.X2c_vals)
+    x2s_modes = jnp.atleast_1d(inputs.X2s_vals)
+    X2c = jnp.sin(varphi[:, None] * nfp * jnp.arange(x2c_modes.size)) @ x2c_modes
+    X2s = jnp.cos(varphi[:, None] * nfp * jnp.arange(x2s_modes.size)) @ x2s_modes
+    return X2s, X2c
+
+
 def _prepare_quasisymmetric(first_order: NearAxisSolution):
     """Equations, ``X2s`` and ``X2c`` at ``B2c = 0``, from (A35) and (A36)."""
 
     if first_order.qi is not None:
         raise ValueError(
-            "Second order is not available yet for quasi-isodynamic fields; "
-            "nearax.Qic solves them at first order."
+            "B2c elimination and B2-prescribed second order apply to quasisymmetric fields only; "
+            "for quasi-isodynamic fields prescribe X2c_vals and X2s_vals in nearax.Qic."
         )
     e = _prepare_second_order(first_order)
     X2s = (first_order.inputs.B2s / e.B0 - e.T2s) / e.kappa
@@ -318,6 +339,11 @@ def _finalize_second_order(
     X20, Y20 = jnp.split(u, 2)
     _, Y2s, Y2c = _linear_system(e, u, X2s, X2c)
     B20 = e.B0 * (e.kappa * X20 + e.T20)
+    if first_order.qi is None:
+        B2c, B2s = inputs.B2c, inputs.B2s
+    else:
+        B2c = e.B0 * (e.kappa * X2c + e.T2c)
+        B2s = e.B0 * (e.kappa * X2s + e.T2s)
 
     weights = geometry.d_varphi_d_phi  # averages over the Boozer angle
     B20_mean = jnp.sum(B20 * weights) / jnp.sum(weights)
@@ -348,8 +374,12 @@ def _finalize_second_order(
         Z20=e.Z20,
         Z2s=e.Z2s,
         Z2c=e.Z2c,
+        beta_0=e.beta_0,
+        beta_1c=e.beta_1c,
         beta_1s=e.beta_1s,
         B20=B20,
+        B2c=B2c,
+        B2s=B2s,
         B20_mean=B20_mean,
         B20_anomaly=B20_anomaly,
         B20_residual=B20_residual,
@@ -379,15 +409,17 @@ def _finalize_second_order(
         Z20_untwisted=e.Z20,
         Z2s_untwisted=Z2s_untwisted,
         Z2c_untwisted=Z2c_untwisted,
+        beta_1_report=e.beta_1_report,
     )
-    solution = replace(first_order, second_order=second_order)
+    updated_inputs = replace(inputs, order=max(inputs.order, 2)) if inputs.order < 2 else inputs
+    solution = replace(first_order, inputs=updated_inputs, second_order=second_order)
     if not attach_diagnostics:
         return solution
     from nearax.diagnostics import mercier_diagnostics, singularity_diagnostics, total_field_jet
 
     return replace(
         solution,
-        mercier=mercier_diagnostics(solution),
+        mercier=mercier_diagnostics(solution) if first_order.qi is None else None,
         field_jet=total_field_jet(solution),
         singularity=singularity_diagnostics(solution),
     )
@@ -473,13 +505,19 @@ def solve_second_order(
 ) -> NearAxisSolution:
     """Add the complete finite-pressure/current second-order solution.
 
-    With ``attach_diagnostics`` the Mercier, field-jet and singular-radius
+    Supports both quasisymmetric solutions (prescribed ``B2c, B2s``) and
+    quasi-isodynamic solutions (prescribed ``X2c_vals, X2s_vals``).
+    With ``attach_diagnostics`` the Mercier (QS), field-jet and singular-radius
     diagnostics and the exact condition number of the linear system are
     computed and stored; otherwise diagnostics are computed on attribute access.
     """
 
-    e, X2s, X2c_zero = _prepare_quasisymmetric(first_order)
-    X2c = X2c_zero + first_order.inputs.B2c / (e.B0 * e.kappa)
+    if first_order.qi is None:
+        e, X2s, X2c_zero = _prepare_quasisymmetric(first_order)
+        X2c = X2c_zero + first_order.inputs.B2c / (e.B0 * e.kappa)
+    else:
+        e = _prepare_second_order(first_order)
+        X2s, X2c = _qi_X2_profiles(first_order)
     u, linear_report = implicit_dense_linear_solve(
         _matrix(e), _right_hand_side(e, X2s, X2c), exact_condition_number=attach_diagnostics
     )
@@ -501,7 +539,9 @@ def second_order_residuals(solution: NearAxisSolution) -> SecondOrderResiduals:
     if r2 is None:
         raise ValueError("A second-order solution is required.")
     e = _prepare_second_order(solution)
-    vars(e).update(Z20=r2.Z20, Z2s=r2.Z2s, Z2c=r2.Z2c, beta_1s=r2.beta_1s)
+    vars(e).update(
+        Z20=r2.Z20, Z2s=r2.Z2s, Z2c=r2.Z2c, beta_0=r2.beta_0, beta_1c=r2.beta_1c, beta_1s=r2.beta_1s
+    )
     fields, X2 = (r2.X20, r2.Y20, r2.Y2s, r2.Y2c), (r2.X2s, r2.X2c)
     return SecondOrderResiduals(
         *_force_balance(e, fields, *X2), *_area_constraints(e, *fields, *X2)
