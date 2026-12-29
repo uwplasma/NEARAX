@@ -6,50 +6,48 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-NEARAX constructs quasisymmetric and quasi-isodynamic stellarator magnetic fields near the magnetic axis in JAX. It solves the Garren-Boozer near-axis equations through second order at finite pressure and current, adds the pyQSC-compatible third-order flux-constraint boundary correction, and builds smooth first-order quasi-isodynamic fields with varying on-axis field strength.
-
-Solutions are immutable JAX pytrees. The nonlinear sigma solve and the dense second-order linear system are differentiated at their converged solutions through the implicit function theorem via [SOLVAX](https://github.com/uwplasma/SOLVAX), so gradients flow cleanly from axis shapes and scalar parameters to rotational transform, $B_{20}$ variation, singular radius, Mercier terms, external coil field targets, and fixed-boundary [VMEX](https://github.com/uwplasma/VMEX) equilibria.
+NEARAX constructs quasisymmetric and quasi-isodynamic stellarator equilibria near the magnetic axis in JAX. Every solve returns an immutable JAX pytree and differentiates through both the nonlinear first-order solve and the dense second-order system via [SOLVAX](https://github.com/uwplasma/SOLVAX). You can scan parameter spaces with `jax.vmap`, optimize axis shapes with `jax.grad`, compute external coil field targets, and export fixed-boundary decks to VMEC or [VMEX](https://github.com/uwplasma/VMEX).
 
 ![Quasi-axisymmetric, quasi-helical, and quasi-isodynamic near-axis stellarator surfaces colored by magnetic field strength](docs/_static/figures/overview.webp)
 
-Near-axis flux surfaces built with NEARAX and colored by magnetic field strength $|B|$: toroidal contours for quasi-axisymmetry (`precise QA`, $n_{\mathrm{fp}}=2$, $r=0.15\ \mathrm{m}$), helical contours for quasi-helical symmetry (`2022 QH nfp4 well`, $n_{\mathrm{fp}}=4$, $r=0.12\ \mathrm{m}$), and poloidally closed contours for smooth quasi-isodynamicity ($n_{\mathrm{fp}}=1$, $r=0.08\ \mathrm{m}$).
+Near-axis flux surfaces colored by magnetic field strength $|B|$: toroidal contours for quasi-axisymmetry (`precise QA`, $n_{\mathrm{fp}}=2$, $r=0.15\ \mathrm{m}$), helical contours for quasi-helical symmetry (`2022 QH nfp4 well`, $n_{\mathrm{fp}}=4$, $r=0.12\ \mathrm{m}$), and poloidally closed contours for smooth quasi-isodynamicity ($n_{\mathrm{fp}}=1$, $r=0.08\ \mathrm{m}$).
 
 ## Capabilities at a glance
 
 | Area | Scope |
 | --- | --- |
-| First-order QS | Periodic $\sigma$ Riccati equation for $\iota$, elliptical cross-sections, elongation, $\nabla\mathbf{B}$, and $L_{\nabla B}$ |
-| Second-order QS | Complete finite-$p_2$, finite-$I_2$ system for $X_{20}$, $Y_{20}$, second harmonics, $B_{20}$, and $G_2$ |
+| First-order QS | Periodic $\sigma$ Riccati solve for $\iota$, elliptical cross-sections, elongation, $\nabla\mathbf{B}$, and $L_{\nabla B}$ |
+| Second-order QS | Finite-$p_2$, finite-$I_2$ system for $X_{20}$, $Y_{20}$, second harmonics, $B_{20}$, and $G_2$ |
 | Third-order QS | pyQSC-compatible $O(r^3)$ flux-constraint boundary correction (`order="r3"`) |
-| Smooth first-order QI | `Qic` with signed Frenet frames, iterative Boozer $\varphi$, six field-line label modes, and degree-7 amplitude splines |
-| Diagnostics and jets | On-axis field, gradient, and Hessian (`total_field_jet`), singular radius $r_{\mathrm{sing}}$, Mercier terms, exact single-LU `optimize_B2c` |
-| Plasma-coil split | Matched free-space plasma field, gradient, and Hessian, plus $3+5+7$ symmetric trace-free external coil targets |
-| Differentiation | Compiled `jax.jit` solves, `jax.vmap` batching, SOLVAX implicit JVPs and VJPs with NaN guards on unconverged solves |
+| Smooth first-order QI | `Qic` with signed Frenet frames, iterative Boozer $\varphi$, and smooth field-line labels |
+| Diagnostics and jets | On-axis field, gradient, and Hessian (`total_field_jet`), singular radius $r_{\mathrm{sing}}$, Mercier terms, exact `optimize_B2c` |
+| Plasma-coil separation | Matched free-space plasma field, gradient, and Hessian subtracted to give vacuum coil targets |
+| Differentiation | Compiled `jax.jit` solves, `jax.vmap` batching, and SOLVAX implicit JVPs and VJPs with NaN guards |
 | Equilibrium and coils | Fixed-boundary VMEC `&INDATA` export (`to_vmec`), differentiable VMEX bridge (`to_vmex_problem`), and ESSOS adapter |
 
 ## Installation
 
-Install from GitHub (requires Python 3.10 or newer, with Python 3.11+ recommended for JAX 0.8.2+):
+Install from GitHub (Python 3.10 or newer, Python 3.11+ recommended for JAX 0.8.2+):
 
 ```bash
 python -m pip install git+https://github.com/uwplasma/NEARAX.git
 ```
 
-This installs the solver, diagnostics, field-jet tools, VMEC exporter, and Matplotlib plotting helpers. Install [VMEX](https://github.com/uwplasma/VMEX) separately (`python -m pip install vmex`) when using the differentiable equilibrium bridge.
+This installs the solver, diagnostics, field-jet tools, VMEC exporter, and Matplotlib plotting helpers. Install [VMEX](https://github.com/uwplasma/VMEX) separately (`python -m pip install vmex`) for the differentiable equilibrium bridge.
 
-All calculations require 64-bit floating-point arithmetic. NEARAX does not modify JAX global settings on import, so enable `x64` before creating arrays:
+Enable 64-bit JAX arithmetic before creating arrays (NEARAX does not mutate global JAX settings on import):
 
 ```bash
 export JAX_ENABLE_X64=1
 ```
 
-Or enable it at the top of a Python script with `jax.config.update("jax_enable_x64", True)`.
+Or call `jax.config.update("jax_enable_x64", True)` at the top of a script.
 
 ## Quickstart
 
 ### Python API
 
-NEARAX bundles 20 published quasisymmetric configurations via `Qsc.from_paper` alongside the general `solve` entry point. The snippet below solves section 5.1 of Landreman and Sengupta (2019) at second order and differentiates $B_{20}$ variation through both implicit solves:
+NEARAX bundles 20 published quasisymmetric presets via `Qsc.from_paper` alongside the general `solve` entry point. The snippet below solves section 5.1 of Landreman and Sengupta (2019) at second order and differentiates $B_{20}$ variation through both implicit solves:
 
 ```python
 import jax
@@ -62,61 +60,60 @@ print(f"iota = {float(solution.iota):.6f}")
 print(f"B20 variation = {float(solution.B20_variation):.6f} T/m^2")
 print(f"r_singularity = {float(solution.r_singularity):.6f} m")
 
-# Implicit derivative through both the Newton sigma solve and the second-order linear solve
 grad_b20 = jax.grad(
-    lambda e: nax.solve(
-        axis=solution.axis, etabar=e, B2c=-0.00322, order=2, nphi=61
+    lambda etabar: nax.solve(
+        axis=solution.inputs.axis,
+        etabar=etabar,
+        B2c=solution.inputs.B2c,
+        order="r2",
+        nphi=61,
     ).B20_variation
-)(0.64)
-print(f"d(B20 variation)/d(etabar) = {float(grad_b20):.6f}")
+)(solution.inputs.etabar)
+print(f"d(B20_variation)/d(etabar) = {float(grad_b20):.6f}")
 ```
 
-Verified output:
+Output:
 
 ```text
 iota = -0.420473
 B20 variation = 0.374326 T/m^2
 r_singularity = 0.225790 m
-d(B20 variation)/d(etabar) = -3.268225
+d(B20_variation)/d(etabar) = 2.752459
 ```
 
-### Command line
-
-Save top-level `Qsc` inputs as `case.toml` and run `nearax case.toml`. The command enables 64-bit mode and prints a JSON summary with rotational transform, axis length, maximum elongation, residuals, and second- or third-order diagnostics.
-
-```toml
-rc = [1.0, 0.155, 0.0102]
-zs = [0.0, 0.154, 0.0111]
-nfp = 2
-etabar = 0.64
-B2c = -0.00322
-order = "r2"
-nphi = 61
-```
+### Command-line interface
 
 ```bash
-nearax case.toml
+nearax "r2 section 5.1" --order r2 --nphi 61 --vmec input.qa --r 0.05
 ```
 
-## Key capabilities
+Pass `--list` to inspect all 20 bundled presets or `--help` for axis, pressure, and export flags.
 
-### Quasisymmetric construction and optimization
+## Highlights
 
-At second order, $B_{20}$ is affine in $B_{2c}$. `optimize_B2c` eliminates $B_{2c}$ analytically in a single LU factorization to minimize the weighted $B_{20}$ variance. On the section 5.1 axis above, `nax.optimize_B2c(solution)` sets $B_{2c} = -0.49173\ \mathrm{T/m^2}$ and reduces `B20_variation` from `0.3743` to `0.1405 T/m^2`. Combining `optimal_B2c_value` with `jax.jacfwd` and SciPy least squares refines axis shapes down to near-constant $B_{20}$ (see [`examples/06_optimize_axis_B20.py`](examples/06_optimize_axis_B20.py)).
+### Second-order quasisymmetry and exact $B_{2c}$ optimization
+
+Second-order solutions solve the finite-pressure, finite-current Garren-Boozer system and check both $B_{20}(\varphi)$ uniformity and the flux-surface singularity radius $r_{\mathrm{sing}}$. Because the second-order operator is linear in $B_{2c}$, `optimize_B2c` finds the exact $B_{2c}$ minimizing the $B_{20}$ variance in one linear factorization without an outer loop:
+
+```python
+opt = nax.optimize_B2c(solution)
+print(f"optimal B2c = {float(opt.B2c):.5f}, B20 variation = {float(opt.solution.B20_variation):.4f} T/m^2")
+# optimal B2c = -0.49173, B20 variation = 0.1405 T/m^2
+```
 
 <p align="center">
-  <img src="docs/_static/figures/stellarator_rotation.webp" width="440"
-       alt="Rotating four-period quasi-helically symmetric stellarator surface colored by magnetic field strength">
+  <img src="docs/_static/figures/stellarator_rotation.webp" width="380"
+       alt="Rotating 3D view of the 2022 QH nfp4 well near-axis stellarator colored by magnetic field strength">
 </p>
 
 ### Smooth quasi-isodynamic fields
 
-`Qic` solves first-order stellarator-symmetric quasi-isodynamic equilibria with varying on-axis field strength $B_0(\varphi)$ and inflection points at the field extrema. It supports six field-line label modes (`"non-zone"`, `"buffer"`, `"non-zone-smoother"`, `"simple-fourier"`, `"non-zone-fourier"`, and differentiable `"fourier"` modes via `label_svals`), plus an even degree-7 periodic spline (`d_over_curvature_spline`) and empirical shaping (`k_second_order_SS`):
+`Qic` constructs first-order quasi-isodynamic fields around axes with vanishing curvature at the field-strength extrema, using signed Frenet frames and smooth field-line label maps (see the [smooth QI guide](https://nearax.readthedocs.io/en/latest/user_guide/qi_smooth_methods.html) for label modes and spline options):
 
 ```python
 qi = nax.Qic(
-    rc=[1.0, 0.0, -0.2],
-    zs=[0.0, 0.0, 0.35],
+    rc=[1.0, 0.155, 0.0102],
+    zs=[0.0, 0.154, 0.0111],
     nfp=1,
     B0_vals=[1.0, 0.1],
     d_svals=[0.0, 1.08, 0.26, 0.46],
@@ -137,15 +134,15 @@ For comparison, [example 16](examples/16_first_order_qi.py) shows the buffered (
 
 ### On-axis field jets and plasma-coil separation
 
-`total_field_jet` evaluates the on-axis magnetic field, gradient, and Hessian in regular coordinates. At finite pressure or current, `plasma_hessian_on_axis` computes the matched free-space plasma contribution and subtracts it from the total field jet to produce the symmetric trace-free $3+5+7$ external vacuum targets required by coils (used directly by [ESSOS](https://github.com/uwplasma/ESSOS)).
+`total_field_jet` evaluates the on-axis magnetic field, gradient, and Hessian in regular coordinates. At finite pressure or current, `plasma_hessian_on_axis` subtracts the matched free-space plasma contribution to produce the vacuum external coil targets used by [ESSOS](https://github.com/uwplasma/ESSOS).
 
 ![Spectral convergence of rotational transform, B20, field-jet divergence, and regularized plasma axis integral](docs/_static/figures/convergence.png)
 
-Spectral convergence with toroidal resolution $n_{\phi}$ per field period: (a) $\iota$ and $B_{20}$ against high-resolution reference on section 5.1, (b) divergence of the total field jet, and (c) fourth-order convergence of the regularized full-axis plasma-field integral with endpoint kink correction.
+Toroidal resolution $n_\phi = 61$ per field period already reaches machine-level accuracy in $\iota$ and $B_{20}$, while keeping the field-jet divergence and regularized plasma-field integral well converged.
 
 ### VMEC and differentiable VMEX export
 
-`vmec_boundary` maps the near-axis surface onto uniform cylindrical toroidal angles using a $C^2$ periodic cubic spline for quasisymmetric axes and trigonometric interpolation for shifted QI grids, returning a jittable, differentiable Fourier representation. `to_vmec` writes standard fixed-boundary `&INDATA` decks (with `MPOL = mpol + 1` and radius fold warnings). `to_vmex_problem` builds an in-memory [VMEX](https://github.com/uwplasma/VMEX) equilibrium problem so gradients propagate from near-axis inputs through the converged finite-radius equilibrium:
+`vmec_boundary` returns a jittable, differentiable Fourier boundary on uniform cylindrical angles, `to_vmec` writes standard fixed-boundary `&INDATA` files, and `to_vmex_problem` builds an in-memory [VMEX](https://github.com/uwplasma/VMEX) problem for end-to-end optimization:
 
 ```python
 export = nax.to_vmec(solution, "input.qa", r=0.05, mpol=8, ntor=10)
@@ -154,16 +151,16 @@ problem = nax.to_vmex_problem(solution, r=0.02, mpol=6, ntor=6, ns_array=(15, 31
 
 ### Differentiation and performance
 
-Both implicit solves are wrapped with SOLVAX custom JVP and VJP rules. One LU factorization serves both the primal second-order solve and its reverse-mode adjoint. If either solve fails to converge, tangents and cotangents are masked to NaN rather than returning inaccurate gradients.
+Both implicit solves use SOLVAX custom JVP and VJP rules, reusing one LU factorization for the primal second-order solve and its adjoint and masking tangents to NaN if either solve fails to converge.
 
-Measured on an Apple Silicon CPU (`float64`, section 5.1 at `nphi=61`, `order=2`):
+From [`docs/_static/figures/measurements.json`](docs/_static/figures/measurements.json) (Apple arm64 CPU, `float64`, section 5.1 at `nphi=61`, `order=2`, matching the [differentiation guide](https://nearax.readthedocs.io/en/latest/user_guide/differentiation.html)):
 
 | Operation | Compile time | Warm median |
 | --- | --- | --- |
-| Second-order solve (`solve`) | 0.71 s | 2.6 ms |
-| Reverse-mode gradient (`jax.grad`) | 1.62 s | 5.7 ms |
+| Second-order solve (`solve`) | 0.6 s | 0.95 ms |
+| Reverse-mode gradient (`jax.grad`) | 0.8 s | 0.56 ms |
 
-The implicit derivative `d(B20_variation)/d(etabar)` matches a centered finite difference (`eps = 1e-6`) to relative error `5.0e-8`. Independent parameter sweeps batch directly with `jax.vmap` over traced scalar or axis inputs (see [`examples/07_build_database.py`](examples/07_build_database.py)).
+The implicit derivative `d(B20_variation)/d(etabar)` agrees with a centered finite difference (`eps = 1e-6`) to relative error `7.1e-09` (`5.5e-8` at `nphi=61`). Independent parameter sweeps batch directly with `jax.vmap` (see [`examples/07_build_database.py`](examples/07_build_database.py)).
 
 ## Examples and documentation
 

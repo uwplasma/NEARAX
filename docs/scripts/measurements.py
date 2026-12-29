@@ -84,7 +84,6 @@ def plasma_split() -> None:
     gradient = result.field
     field = gradient.field
     M["db_formal_radius"] = 0.15
-    M["db_r_singularity"] = f"{float(solution.r_singularity):.4f}"
     M["db_matching_scale_error"] = sci(field.maximum_matching_scale_error)
     M["db_field_remainder"] = sci(field.estimated_field_remainder)
     M["db_hessian_remainder"] = sci(result.estimated_hessian_remainder)
@@ -493,7 +492,6 @@ def overview() -> None:
         method=6,
     )
     print(f"wrote {rot_path} ({rot_path.stat().st_size / 1024:.1f} kB)")
-    M["overview_radius"] = 0.12
 
 
 if __name__ == "__main__":
