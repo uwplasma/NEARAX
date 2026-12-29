@@ -73,6 +73,19 @@ have the handedness $s_G s_\psi$. Hence $\iota = -s_G s_\psi\,\iota_\mathrm{VMEC
 VMEC's. The toroidal mode number $(\iota - \iota_N)/N_{fp}$ of the field strength changes sign
 in the same way, which gives the default `helicity_n` of {func}`~nearax.to_vmex_problem`.
 
+## Largest radius
+
+{func}`~nearax.to_vmec` warns about two different limits:
+
+- **The expansion.** From `r_singularity` on, the near-axis surfaces touch.
+- **The start of VMEC.** VMEC guesses the inner surfaces by scaling the boundary to the axis. For
+  strongly shaped axes this guess folds over well below `r_singularity`. VMEC then tries another
+  axis, which helps in some cases only. The warning gives a smaller
+  radius at which no fold was detected on the sampled grid.
+
+Twenty runs of VMEX 0.18.2 on eight axes, with 31 surfaces: all 12 inputs without a fold
+started. Of the 8 with a fold, 2 converged, 2 were stopped after 170 s and 4 did not start.
+
 ## Quasi-isodynamic boundaries
 
 At first order each section normal to the axis is a centred ellipse of area $\pi r^2\bar B/B_0$,

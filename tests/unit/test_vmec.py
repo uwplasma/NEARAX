@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from hashlib import sha256
 from types import SimpleNamespace
@@ -83,6 +84,29 @@ def test_to_vmec_is_deterministic_and_writes_mpol_plus_one(tmp_path):
     )
     assert written == 4
     assert abs(float(export.boundary.RBC[4, 4])) > 1e-14
+
+
+def test_to_vmec_says_which_limit_a_large_radius_exceeds(tmp_path):
+    """VMEX 0.18.2 converges for this axis at 0.022 m and has no start at 0.039 m."""
+
+    solution = nax.Qsc(
+        rc=[1, 0.57125, -0.034254, -0.013009],
+        zs=[0, 0.54127, -0.058379, -0.016018],
+        nfp=3,
+        etabar=0.9324,
+        B2c=-2.5018,
+        p2=-96485.0,
+        nphi=61,
+        order="r2",
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        nax.to_vmec(solution, tmp_path / "input.small", r=0.022)
+    with pytest.warns(UserWarning, match="VMEC may not start .* No fold was detected at r = 0.02"):
+        nax.to_vmec(solution, tmp_path / "input.fold", r=0.039)
+    beyond = _make_solution("qs", nphi=31, asymmetric=True)
+    with pytest.warns(UserWarning, match="at or above r_singularity = 0.0381"):
+        nax.to_vmec(beyond, tmp_path / "input.beyond", r=0.05)
 
 
 def test_asymmetric_axis_emits_all_four_coefficient_families(tmp_path):
