@@ -133,6 +133,8 @@ print(f"iota = {float(qi.iota):.4f}, max elongation = {float(qi.elongation.max()
        alt="Contours of magnetic field strength in Boozer angles for a first-order quasi-isodynamic stellarator">
 </p>
 
+For comparison, [example 16](examples/16_first_order_qi.py) shows the buffered (`omn_method="buffer"`, `nphi=151`) solution at `r = 0.02` m. The dotted lines mark the buffer edges and the dashed line follows one field line.
+
 ### On-axis field jets and plasma-coil separation
 
 `total_field_jet` evaluates the on-axis magnetic field, gradient, and Hessian in regular coordinates. At finite pressure or current, `plasma_hessian_on_axis` computes the matched free-space plasma contribution and subtracts it from the total field jet to produce the symmetric trace-free $3+5+7$ external vacuum targets required by coils (used directly by [ESSOS](https://github.com/uwplasma/ESSOS)).
