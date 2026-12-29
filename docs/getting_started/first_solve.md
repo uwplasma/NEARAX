@@ -27,11 +27,13 @@ axis = nax.Axis(rc=[1.0, 0.045], zs=[0.0, -0.045], nfp=3)
 solution = nax.solve(axis=axis, etabar=-0.9, nphi=31)
 ```
 
-## Second order, diagnostics, plot
+Twenty published quasisymmetric configurations are also bundled through
+`Qsc.from_paper`, for example `nax.Qsc.from_paper("precise QA", nphi=61)`.
+
+## Second order, diagnostics, and plotting
 
 ```python
-solution = nax.Qsc(rc=[1.0, 0.155, 0.0102], zs=[0.0, 0.154, 0.0111], nfp=2,
-                   etabar=0.64, B2c=-0.00322, order="r2", nphi=61)
+solution = nax.Qsc.from_paper("r2 section 5.1", order="r2", nphi=61)
 
 solution.linear_report.converged   # second-order linear solve
 solution.B20_variation             # max(B20) - min(B20)  [T/m^2]
@@ -41,6 +43,25 @@ solution.grad_grad_B_axis.shape    # (61, 3, 3, 3)
 
 from nearax.plotting import plot_surface_3d
 figure, ax = plot_surface_3d(solution, radius=0.1)
+```
+
+## First-order quasi-isodynamic solve
+
+{func}`nearax.Qic` constructs stellarator-symmetric quasi-isodynamic configurations with
+varying $B_0(\varphi)$ and smooth global field-line labels ({doc}`../user_guide/qi_smooth_methods`):
+
+```python
+qi = nax.Qic(
+    rc=[1.0, 0.0, -0.2],
+    zs=[0.0, 0.0, 0.35],
+    nfp=1,
+    B0_vals=[1.0, 0.1],
+    d_svals=[0.0, 1.08, 0.26, 0.46],
+    omn_method="simple-fourier",
+    k_buffer=5,
+    nphi=181,
+)
+print(float(qi.iota), float(qi.elongation.max()))  # 0.5882, 5.10
 ```
 
 Always check `root_report.converged` (and `linear_report.converged` at second order)

@@ -36,7 +36,7 @@ An implicit derivative exists only at a converged, regular solution. NEARAX enfo
 this instead of documenting it:
 
 * **sigma solve**: tangents and cotangents of the root are multiplied by NaN unless
-  `root_report.converged` is true and the Jacobian condition estimate is finite;
+  `root_report.converged` is true and the Jacobian condition estimate is finite.
 * **second-order solve**: the same, unless `linear_report.converged` (finite solution,
   each column's relative residual $\le 10^{-11}$ or, for well-conditioned 64-bit solves,
   within the operator-scaled roundoff allowance capped at $10\times$ the base tolerance).
@@ -50,11 +50,11 @@ allowance.
 
 Some outputs are not smooth everywhere:
 
-* `r_singularity` is the minimum over the grid; its derivative is that of the active
+* `r_singularity` is the minimum over the grid. Its derivative is that of the active
   point and jumps when the minimizing point changes.
-* `B20_variation` is a max minus a min, with the same kink; `B20_residual` and
+* `B20_variation` is a max minus a min with the same kink. `B20_residual` and
   `b20_diagnostics(...).weighted_l2` are smooth alternatives.
-* The plasma gradient switches order at `I2 == 0` ({doc}`../theory/plasma_field`); do not
+* The plasma gradient switches order at `I2 == 0` ({doc}`../theory/plasma_field`), so do not
   differentiate with respect to $I_2$ there.
 * At a fold of $\iota(\bar\eta)$, $d\iota/d\bar\eta = 0$ and an inverse solve for
   $\bar\eta$ is singular.
@@ -65,13 +65,13 @@ Some outputs are not smooth everywhere:
 `diagnostics` static, and with `nfp` and the number of axis modes part of the input
 structure. Scalars are converted to float arrays before the call, so
 
-* a new value of `etabar`, `B0`, `sigma0`, `I2`, `p2`, `B2c`, `B2s` or of an axis
-  coefficient reuses the compiled solve;
+* a new value of `etabar`, `B0`, `sigma0`, `I2`, `p2`, `B2c`, `B2s`, or an axis
+  coefficient reuses the compiled solve.
 * a new `nphi`, `order`, sign, option set, `nfp` or number of Fourier modes compiles again.
 
 On an Apple arm64 CPU a second-order solve at $n_\phi = 61$ compiles in about
 {{ time_r2_compile_s }} s and then takes {{ time_r2_warm_ms }} ms
-({{ time_r2_newvalue_ms }} ms with a new input value); a jitted gradient of the $B_{20}$
+({{ time_r2_newvalue_ms }} ms with a new input value). A jitted gradient of the $B_{20}$
 variation compiles in {{ time_grad_compile_s }} s and runs in {{ time_grad_warm_ms }} ms.
 These numbers are machine-specific. Wrap the whole objective in `jax.jit` so that the
 diagnostics, plasma field and objective arithmetic are compiled together with the solve.
@@ -85,7 +85,7 @@ iotas = jax.vmap(lambda e: nax.solve(axis=axis, etabar=e, nphi=61).iota)(etabars
 
 ## Optimization
 
-There is no optimizer framework in the package; a few lines of SOLVAX or SciPy are enough.
+There is no optimizer framework in the package, because a few lines of SOLVAX or SciPy are enough.
 
 **Target $\iota$ (Newton on one scalar).** {doc}`../examples/04_target_iota` solves
 $\iota(\bar\eta) = \iota_\star$ with `jax.value_and_grad` and a Newton update. Pass the
@@ -93,7 +93,7 @@ residual to `solvax.root_solve` instead to get an implicit derivative of the sol
 $\bar\eta$ with respect to the target.
 
 **Exact $B_{2c}$.** Inside an objective, eliminate $B_{2c}$ with
-{func}`~nearax.optimal_B2c_value` (two linear solves, differentiable) before
+{func}`~nearax.optimal_B2c_value` (single LU factorization with two right-hand sides, differentiable) before
 evaluating $B_{20}$ ({doc}`../examples/05_optimal_B2c`).
 
 **Least squares on the axis.** Use `scipy.optimize.least_squares` with a jitted residual
@@ -117,5 +117,5 @@ result = scipy.optimize.least_squares(lambda x: np.asarray(fun(x)),
 ```
 
 Check `root_report.converged` at the optimum and verify the result on a finer grid
-(`nphi` doubled); a small residual on one grid is not enough. {doc}`../examples/06_optimize_axis_B20`
+(`nphi` doubled), because a small residual on one grid is not enough. {doc}`../examples/06_optimize_axis_B20`
 compares a database axis with one refined this way.

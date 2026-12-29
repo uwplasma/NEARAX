@@ -1,7 +1,7 @@
 # API reference
 
 The public API is the set of names exported by `nearax` (its `__all__`). Everything
-else is internal and may change. Units and scope are stated in each docstring; all
+else is internal and may change. Units and scope are stated in each docstring, and all
 functions need 64-bit JAX.
 
 ## Solving

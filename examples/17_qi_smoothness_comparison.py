@@ -6,7 +6,7 @@ Compares six configurations on the single-period QI axis of Jorge et al. (2022):
 3. ``non-zone-smoother``: two-power departure with continuous a'' at the maximum.
 4. ``non-zone-fourier``: 5-mode Fourier truncation of ``non-zone``.
 5. ``simple-fourier``: k-mode sine series with exact a'(0) = 1 at the minimum
-   (Rodriguez et al. 2024).
+   (Rodriguez, Plunk & Jorge 2025).
 6. ``spline``: ``simple-fourier`` label with degree-7 periodic even ``d_over_curvature_spline``.
 
 Run with ``--plot`` to save a four-panel comparison figure.

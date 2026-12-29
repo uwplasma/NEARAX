@@ -30,12 +30,12 @@ figure, ax = plot_surface_3d(solution, radius=0.05, color_by="Bn", field=coil_fi
 ```
 
 `color_by="Bn"` uses a logarithmic viridis scale, so a vanishing normal field is dark, not
-white; `field` is required and a missing one raises `ValueError`.
+white. `field` is required, and a missing one raises `ValueError`.
 
-Choose the plotting radius below `solution.r_singularity`; beyond it the truncated surface
+Choose the plotting radius below `solution.r_singularity`, because beyond it the truncated surface
 can self-intersect. The surface includes every solved order (the $r^3$ correction when
 `order="r3"`). For a boundary on uniform cylindrical angles use
 {func}`~nearax.vmec_boundary` instead ({doc}`../theory/vmec`).
 
-The ESSOS adapter keeps pyQSC-style `plot` and `get_boundary` methods; see
-{doc}`../examples/08_boundary_and_coordinates`.
+The ESSOS adapter keeps pyQSC-style `plot` and `get_boundary` methods (see
+{doc}`../examples/08_boundary_and_coordinates`).

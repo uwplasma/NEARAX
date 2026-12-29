@@ -12,7 +12,7 @@ Z(\phi) &= \sum_{n\ge 0}\left[Z_{cn}\cos(n n_\mathrm{fp}\phi) + Z_{sn}\sin(n n_\
 \end{aligned}
 $$
 
-{class}`~nearax.Axis` stores `rc, rs, zc, zs` padded to a common length; the packed
+{class}`~nearax.Axis` stores `rc, rs, zc, zs` padded to a common length, and the packed
 degree-of-freedom vector is ordered `rc, rs, zc, zs`. A stellarator-symmetric axis has
 `rs = zc = 0`, which is not assumed by the geometry.
 
@@ -36,7 +36,7 @@ $$
 
 The torsion sign follows Landreman and Sengupta, opposite to the original Garren-Boozer
 papers {cite}`garren1991magnetic,landreman2019highorder`. Cylindrical components are
-ordered $(R,\phi,Z)$ and Cartesian components $(x,y,z)$; sampled vector arrays have shape
+ordered $(R,\phi,Z)$ and Cartesian components $(x,y,z)$, with sampled vector arrays of shape
 `(nphi, 3)` with the sample index first. `geometry.frenet_frame` stacks the rows
 $(\mathbf t,\mathbf n,\mathbf b)$ in Cartesian components.
 
@@ -59,7 +59,7 @@ with $L$ the axis length, so $\varphi$ advances by $2\pi/n_\mathrm{fp}$ per peri
 ({func}`~nearax.spectral.periodic_antiderivative`). Derivatives with
 respect to $\varphi$ use the Fourier collocation matrix $D_\phi$ of Weideman and Reddy
 {cite}`weideman2000matlab`, $D_\varphi = \mathrm{diag}(d\varphi/d\phi)^{-1}D_\phi$
-(`geometry.d_d_varphi`); they are spectrally accurate for periodic functions.
+(`geometry.d_d_varphi`), which are spectrally accurate for periodic functions.
 
 ### Signed frame for quasi-isodynamic axes
 
@@ -103,7 +103,7 @@ entry. It does not show every error in $\iota$, so also compare two values of `n
 | $\iota_N$ | `solution.iotaN` | $\iota_N = \iota + N n_\mathrm{fp}$ |
 
 $h$ is counted from quadrant crossings of the $(n_R, n_Z)$ components of the normal. It is
-zero for quasi-axisymmetry (QA) and nonzero for quasi-helical symmetry (QH); for the
+zero for quasi-axisymmetry (QA) and nonzero for quasi-helical symmetry (QH). For the
 four-period QH example of {cite:t}`landreman2019numerical` it gives $N =$ {{ qh_helicity }},
 $\iota =$ {{ qh_iota }} and $\iota_N =$ {{ qh_iotaN }}. The expansion uses the helical angle
 $\vartheta = \theta + N n_\mathrm{fp}\varphi$, in which the field strength is
@@ -123,7 +123,7 @@ $$
 with $X_1 = X_{1c}\cos\vartheta + X_{1s}\sin\vartheta$ and
 $X_2 = X_{20} + X_{2c}\cos2\vartheta + X_{2s}\sin2\vartheta$, and likewise for $Y$ and $Z$.
 The `*_untwisted` arrays are the same coefficients rotated to the Boozer poloidal angle
-$\theta$, by the angle $-N n_\mathrm{fp}\varphi$ times the harmonic number; the boundary and
+$\theta$, by the angle $-N n_\mathrm{fp}\varphi$ times the harmonic number. The boundary and
 VMEC export use them.
 
 ## Pressure and current
@@ -144,6 +144,6 @@ where $I$ is the covariant poloidal field (toroidal current) in the pyQSC normal
 | `grad_grad_B_axis` | `(nphi, 3, 3, 3)` | $\partial^2 B_i/\partial x_j\partial x_k$ |
 
 The field component comes first. pyQSC's historical $(\mathbf n,\mathbf b,\mathbf t)$
-Hessian with derivative indices first is `field_jet.hessian_frenet`; the ESSOS adapter
+Hessian with derivative indices first is `field_jet.hessian_frenet`, and the ESSOS adapter
 {class}`nearax.near_axis.near_axis` keeps the historical component-first, sample-last
 layouts.

@@ -1,6 +1,6 @@
 # Installation
 
-NEARAX needs Python 3.10 or newer. Python 3.11 and newer need JAX 0.8.2 or newer; Python 3.10
+NEARAX needs Python 3.10 or newer. Python 3.11 and newer need JAX 0.8.2 or newer, while Python 3.10
 needs JAX 0.6.2, the last version for it. Older versions are excluded because JAX 0.4.38 gives wrong
 jitted derivatives of the VMEC boundary. JAX 0.5.0 to 0.8.1 has a CPU bug
 ([jax-ml/jax#33479](https://github.com/jax-ml/jax/issues/33479)): inside `jax.jit`, picking entries
@@ -30,7 +30,7 @@ python -m pip install -e '.[dev,docs]'
 ```
 
 The package depends on `jax` and on [SOLVAX](https://github.com/uwplasma/SOLVAX) for the
-implicit root and linear solves. It does not choose a JAX backend; install the CPU, CUDA
+implicit root and linear solves. It does not choose a JAX backend, so install the CPU, CUDA,
 or other build from the [JAX installation guide](https://docs.jax.dev/en/latest/installation.html).
 
 ## 64-bit arithmetic
@@ -50,7 +50,7 @@ jax.config.update("jax_enable_x64", True)
 ```
 
 In 32-bit mode the spectral derivatives, the second-order linear system and the field
-Hessian lose most of their digits; none of the numbers in this documentation apply.
+Hessian lose most of their digits, and none of the numbers in this documentation apply.
 
 ## Units
 
