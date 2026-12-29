@@ -6,7 +6,7 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-NEARAX constructs quasisymmetric and quasi-isodynamic stellarator equilibria near the magnetic axis in JAX. Every solve returns an immutable JAX pytree and differentiates through both the nonlinear first-order solve and the dense second-order system via [SOLVAX](https://github.com/uwplasma/SOLVAX). You can scan parameter spaces with `jax.vmap`, optimize axis shapes with `jax.grad`, compute external coil field targets, and export fixed-boundary decks to VMEC or [VMEX](https://github.com/uwplasma/VMEX).
+NEARAX constructs quasisymmetric and quasi-isodynamic stellarator equilibria near the magnetic axis in JAX. Solutions are immutable JAX pytrees. NEARAX uses [SOLVAX](https://github.com/uwplasma/SOLVAX) for implicit differentiation of the first-order solve and, for second-order QS, the dense linear system.
 
 ![Quasi-axisymmetric, quasi-helical, and quasi-isodynamic near-axis stellarator surfaces colored by magnetic field strength](docs/_static/figures/overview.webp)
 
@@ -61,15 +61,11 @@ print(f"B20 variation = {float(solution.B20_variation):.6f} T/m^2")
 print(f"r_singularity = {float(solution.r_singularity):.6f} m")
 
 grad_b20 = jax.grad(
-    lambda etabar: nax.solve(
-        axis=solution.inputs.axis,
-        etabar=etabar,
-        B2c=solution.inputs.B2c,
-        order="r2",
-        nphi=61,
+    lambda e: nax.solve(
+        axis=solution.axis, etabar=e, B2c=-0.00322, order=2, nphi=61
     ).B20_variation
-)(solution.inputs.etabar)
-print(f"d(B20_variation)/d(etabar) = {float(grad_b20):.6f}")
+)(0.64)
+print(f"d(B20 variation)/d(etabar) = {float(grad_b20):.6f}")
 ```
 
 Output:
@@ -78,16 +74,26 @@ Output:
 iota = -0.420473
 B20 variation = 0.374326 T/m^2
 r_singularity = 0.225790 m
-d(B20_variation)/d(etabar) = 2.752459
+d(B20 variation)/d(etabar) = -3.268225
 ```
 
-### Command-line interface
+### Command line
+
+Save top-level `Qsc` inputs as `case.toml` and run `nearax case.toml`. The command enables 64-bit mode and prints a JSON summary with rotational transform, axis length, maximum elongation, residuals, and second- or third-order diagnostics.
+
+```toml
+rc = [1.0, 0.155, 0.0102]
+zs = [0.0, 0.154, 0.0111]
+nfp = 2
+etabar = 0.64
+B2c = -0.00322
+order = "r2"
+nphi = 61
+```
 
 ```bash
-nearax "r2 section 5.1" --order r2 --nphi 61 --vmec input.qa --r 0.05
+nearax case.toml
 ```
-
-Pass `--list` to inspect all 20 bundled presets or `--help` for axis, pressure, and export flags.
 
 ## Highlights
 
@@ -97,7 +103,7 @@ Second-order solutions solve the finite-pressure, finite-current Garren-Boozer s
 
 ```python
 opt = nax.optimize_B2c(solution)
-print(f"optimal B2c = {float(opt.B2c):.5f}, B20 variation = {float(opt.solution.B20_variation):.4f} T/m^2")
+print(f"optimal B2c = {float(opt.B2c_optimal):.5f}, B20 variation = {float(opt.solution.B20_variation):.4f} T/m^2")
 # optimal B2c = -0.49173, B20 variation = 0.1405 T/m^2
 ```
 
@@ -112,8 +118,8 @@ print(f"optimal B2c = {float(opt.B2c):.5f}, B20 variation = {float(opt.solution.
 
 ```python
 qi = nax.Qic(
-    rc=[1.0, 0.155, 0.0102],
-    zs=[0.0, 0.154, 0.0111],
+    rc=[1.0, 0.0, -0.2],
+    zs=[0.0, 0.0, 0.35],
     nfp=1,
     B0_vals=[1.0, 0.1],
     d_svals=[0.0, 1.08, 0.26, 0.46],
@@ -138,7 +144,7 @@ For comparison, [example 16](examples/16_first_order_qi.py) shows the buffered (
 
 ![Spectral convergence of rotational transform, B20, field-jet divergence, and regularized plasma axis integral](docs/_static/figures/convergence.png)
 
-Toroidal resolution $n_\phi = 61$ per field period already reaches machine-level accuracy in $\iota$ and $B_{20}$, while keeping the field-jet divergence and regularized plasma-field integral well converged.
+On section 5.1 at $n_\phi = 61$ versus 361, $\iota$ agrees to $1.2 \times 10^{-15}$ and scaled $B_{20}[0]$ to $1.0 \times 10^{-9}$, while panel (c) shows fourth-order convergence of the regularized plasma-field integral on DB52521.
 
 ### VMEC and differentiable VMEX export
 
@@ -155,12 +161,12 @@ Both implicit solves use SOLVAX custom JVP and VJP rules, reusing one LU factori
 
 From [`docs/_static/figures/measurements.json`](docs/_static/figures/measurements.json) (Apple arm64 CPU, `float64`, section 5.1 at `nphi=61`, `order=2`, matching the [differentiation guide](https://nearax.readthedocs.io/en/latest/user_guide/differentiation.html)):
 
-| Operation | Compile time | Warm median |
+| Operation | First call incl. compilation | Warm median |
 | --- | --- | --- |
 | Second-order solve (`solve`) | 0.6 s | 0.95 ms |
-| Reverse-mode gradient (`jax.grad`) | 0.8 s | 0.56 ms |
+| Jitted grad of $B_{20}$ variation (`jax.grad`) | 0.8 s | 0.56 ms |
 
-The implicit derivative `d(B20_variation)/d(etabar)` agrees with a centered finite difference (`eps = 1e-6`) to relative error `7.1e-09` (`5.5e-8` at `nphi=61`). Independent parameter sweeps batch directly with `jax.vmap` (see [`examples/07_build_database.py`](examples/07_build_database.py)).
+With step `eps = 1e-5` at `nphi = 61`, the implicit derivative `d(B20_variation)/d(etabar)` matches a centered finite difference to relative error `7.1e-09` (see `docs/scripts/measurements.py`). Independent parameter sweeps batch directly with `jax.vmap` (see [`examples/07_build_database.py`](examples/07_build_database.py)).
 
 ## Examples and documentation
 
