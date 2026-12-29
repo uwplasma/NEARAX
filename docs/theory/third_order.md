@@ -6,9 +6,9 @@
 correction that pyQSC calls `r3_flux_constraint` {cite}`landreman2019highorder`: a
 first-harmonic $O(r^3)$ displacement that keeps the toroidal flux enclosed by the
 constructed surface consistent through $O(r^2)$. It changes the boundary written to VMEC
-and drawn by the plotting helpers; it changes nothing on the axis (field, gradient,
+and drawn by the plotting helpers. It changes nothing on the axis (field, gradient,
 Hessian, $\iota$, $B_{20}$). Magnetic shear, the third-order field strength and the
-$\cos3\vartheta$, $\sin3\vartheta$ shaping are not computed; their arrays exist and are
+$\cos3\vartheta$, $\sin3\vartheta$ shaping are not computed. Their arrays exist and are
 zero, so boundary code has one uniform representation.
 
 ## The correction
@@ -22,7 +22,7 @@ $$
 
 with a periodic function $C(\varphi)$. The primal value of $C$ is the parent $O(r^3)$
 expression of pyQSC's `calculate_r3.py`, transcribed term by term (a polynomial in the
-first- and second-order coefficients divided by $16B_0^2G_0X_{1c}^2Y_{1s}^2$; see
+first- and second-order coefficients divided by $16B_0^2G_0X_{1c}^2Y_{1s}^2$, see
 `third_order._flux_constraint`). Two shorter forms that share no algebra with it are
 evaluated as checks:
 

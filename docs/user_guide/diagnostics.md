@@ -6,7 +6,7 @@ At second order, the Mercier terms, the total field jet and the singular radius 
 computed by `solve`. They are computed when first read:
 
 ```python
-solution = nax.Qsc(..., order="r2")
+solution = nax.Qsc.from_paper("r2 section 5.1", order="r2")
 solution.r_singularity        # runs singularity_diagnostics(solution)
 solution.grad_grad_B_axis     # runs total_field_jet(solution)
 solution.DMerc_times_r2       # runs mercier_diagnostics(solution)
@@ -37,8 +37,8 @@ solution.
 | {func}`~nearax.second_order_residuals` | the four second-order equations on the stored coefficients | {doc}`../theory/second_order` |
 | {func}`~nearax.plasma_field_on_axis`, {func}`~nearax.plasma_gradient_on_axis`, {func}`~nearax.plasma_hessian_on_axis` | plasma field jet and external target | {doc}`../theory/plasma_field` |
 
-`singularity_diagnostics` takes `angular_resolution` (256) and `newton_iterations` (8);
-`b20_diagnostics` takes the power `smooth_maximum_power` (16) of its smooth maximum. The
+`singularity_diagnostics` takes `angular_resolution` (256) and `newton_iterations` (8),
+and `b20_diagnostics` takes the power `smooth_maximum_power` (16) of its smooth maximum. The
 plasma functions take the required `formal_radius` and `angular_resolution` (128).
 
 Remainder estimates (`estimated_field_remainder`, `estimated_hessian_remainder`) are

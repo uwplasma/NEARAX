@@ -9,7 +9,7 @@ $X\mathbf n + Y\mathbf b + Z\mathbf t$ (untwisted coefficients through the solve
 including the $r^3$ correction) is added to the axis point, interpolated periodically in
 $\phi_0$ (by a $C^2$ periodic cubic spline in Hermite form for quasisymmetric solutions,
 and by the trigonometric interpolant for quasi-isodynamic solutions, whose axis grid does
-not start at $\phi=0$; {meth}`~nearax.near_axis.near_axis.interpolated_array_at_point`
+not start at $\phi=0$, while {meth}`~nearax.near_axis.near_axis.interpolated_array_at_point`
 on the legacy adapter stays linear), and converted to
 
 $$
@@ -19,7 +19,7 @@ Z = Z_0 + \Delta_Z .
 $$
 
 {func}`~nearax.uniform_cylindrical_surface` solves $\phi(\theta,\phi_0) = \phi_j$ for
-$\phi_0$ on the whole $(\theta, \phi)$ grid at once with 6 Newton steps; the derivative
+$\phi_0$ on the whole $(\theta, \phi)$ grid at once with 6 Newton steps, and the derivative
 $\partial\phi/\partial\phi_0$ comes from a JVP. {func}`~nearax.vmec_boundary` reports
 the largest angle residual against a tolerance of $100\,\epsilon_\mathrm{mach}$ by default,
 and a convergence flag (a value, so the function stays jittable).
@@ -34,7 +34,7 @@ R = \sum_{m=0}^{m_\mathrm{pol}}\sum_{n=-n_\mathrm{tor}}^{n_\mathrm{tor}}
 $$
 
 and likewise $Z$ with $Z^{bc}$, $Z^{bs}$. All four families are computed, so asymmetric
-axes are supported; `LASYM = T` is written when any $R^{bs}$ or $Z^{bc}$ exceeds the
+axes are supported, and `LASYM = T` is written when any $R^{bs}$ or $Z^{bc}$ exceeds the
 coefficient tolerance. The surface is rebuilt from the retained modes and the maximum $R$
 and $Z$ reconstruction errors are reported. Arrays have shape `(2 ntor + 1, mpol + 1)`,
 toroidal index from $-n_\mathrm{tor}$ to $n_\mathrm{tor}$. The resolutions must satisfy
@@ -65,7 +65,7 @@ $m < \mathrm{MPOL}$, so the file has `MPOL = mpol + 1`. pyQSC writes `MPOL = mpo
 then silently drops its $m = \mathrm{mpol}$ row. The same convention holds for
 {func}`~nearax.to_vmex_problem`.
 
-**Sign of $\iota$.** Both codes use the same toroidal angle; the axis sine coefficients are
+**Sign of $\iota$.** Both codes use the same toroidal angle, and the axis sine coefficients are
 negated because VMEC's series use $\sin(m\theta - nN_{fp}\phi)$. The poloidal angles differ:
 VMEC's flux coordinates are left-handed (`signgs = -1`), while the Boozer coordinates here
 have the handedness $s_G s_\psi$. Hence $\iota = -s_G s_\psi\,\iota_\mathrm{VMEC}$.
@@ -104,7 +104,7 @@ For one case with two field periods at $r = 0.04$, $0.028$ and $0.02$ m, the dif
 VMEX on the axis fall as $r^{1.9}$: from 1.5 % to 0.4 % in $\iota$ and from 0.013 T to 0.0034 T
 (rms) in $|B|$, whose mean is close to 1 T. With the resolution errors the fitted order lies
 between 1.6 and 2.2 for $\iota$ and between 1.8 and 2.0 for $|B|$. This comparison covers the
-axis only; $|B|$ away from it is not compared.
+axis only, and $|B|$ away from it is not compared.
 
 These boundaries need more toroidal modes than quasisymmetric ones, and the default `ntor = 14`
 is too low for the non-zone label. For one field period at $r = 0.02$ m:
@@ -123,7 +123,7 @@ $n_\phi\ge 2n_\mathrm{tor}+1$, and check `maximum_R_reconstruction_error`.
 
 The export is a fixed-boundary input at a chosen radius. The on-axis $\iota$ of the
 resulting equilibrium agrees with the near-axis value only asymptotically, with an error
-that grows like $r^2$; VMEC2000 9.0 runs of the QA example, kept in the study repository
+that grows like $r^2$. VMEC2000 9.0 runs of the QA example, kept in the study repository
 [plasma-coil-fields](https://github.com/rogeriojorge/plasma-coil-fields/tree/pyqsc-jax-validation/pyqsc_jax_validation), give relative differences of
 0.06 % at $r = 0.0025$ m and 17 % at $r = 0.03$ m. The default test uses the saved
 on-axis transform at $r = 0.0025$ m. Set `NEARAX_VMEC_REFERENCE` to check the

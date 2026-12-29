@@ -6,7 +6,7 @@ access to the corresponding attribute, or stored by `solve(..., diagnostics=True
 
 ## Regular coordinates
 
-The polar coordinates $(r,\vartheta)$ are singular on the axis; the Cartesian-like
+The polar coordinates $(r,\vartheta)$ are singular on the axis, whereas the Cartesian-like
 $q_1 = r\cos\vartheta$, $q_2 = r\sin\vartheta$ are not. Through second order,
 
 $$
@@ -55,7 +55,7 @@ $$
 
 The mixed derivative of $P\mathbf V$ includes $C_{12}\mathbf V_0$. This contribution vanishes for stellarator symmetry ($B_{2s}=0$).
 
-**Periodicity.** Cylindrical components are periodic over a field period; fixed Cartesian
+**Periodicity.** Cylindrical components are periodic over a field period, whereas fixed Cartesian
 components are not, because the cylindrical basis rotates. A vector
 $\mathbf v = (v_R, v_\phi, v_Z)$ is therefore differentiated as
 
@@ -115,10 +115,10 @@ each coefficient a sum of triple products of $\ell'\mathbf t$, $\mathbf d_a$,
 $\mathbf h_{ab}$ and their $\varphi$ derivatives. At each toroidal sample
 {func}`~nearax.singularity_diagnostics`:
 
-1. scans 256 angles and takes the smallest positive root in $r$ of the quadratic;
+1. scans 256 angles and takes the smallest positive root in $r$ of the quadratic.
 2. uses it (under `stop_gradient`) to seed 8 Newton iterations on
-   $g = 0,\ \partial_\vartheta g = 0$ for $(r,\vartheta)$, rejecting non-positive radii;
-3. reports $r$, $\vartheta$ and the residual; `r_singularity` is the minimum over $\varphi$.
+   $g = 0,\ \partial_\vartheta g = 0$ for $(r,\vartheta)$, rejecting non-positive radii.
+3. reports $r$, $\vartheta$ and the residual, with `r_singularity` the minimum over $\varphi$.
 
 Derivatives of $r_\mathrm{sing}$ come only from the refined equations, which is why they
 are finite: for section 5.1, $r_\mathrm{sing} =$ {{ ls51_r_singularity }} m with residual
@@ -145,7 +145,7 @@ D_\mathrm{Merc}r^2 = D_\mathrm{Well}r^2 + D_\mathrm{Geod}r^2 .
 \end{aligned}
 $$
 
-A positive $D_\mathrm{Merc}$ is Mercier stable; $d^2V/d\psi^2 < 0$ is a magnetic well. The
+A positive $D_\mathrm{Merc}$ is Mercier stable, and $d^2V/d\psi^2 < 0$ is a magnetic well. The
 two contributions are kept separate so cancellations are visible. Normalization and signs
 match pyQSC. For database configuration 52521: $D_\mathrm{Well}r^2 =$ {{ db_DWell }} and
 $D_\mathrm{Merc}r^2 =$ {{ db_DMerc }}.
@@ -167,8 +167,9 @@ computed by weighted quadrature in the Boozer angle, with their $\ell^2$ and $\e
 norms and the fraction of energy in the top quarter of modes (a resolution check).
 
 For fixed axis and other inputs, the whole second-order solve is affine in $B_{2c}$:
-$B_{20} = u + B_{2c}v$. {func}`~nearax.optimize_B2c` gets $u$ and $v$ from two solves at
-$B_{2c} = 0$ and $1$ and minimizes the weighted variance exactly,
+$B_{20} = u + B_{2c}v$. Because the second-order linear operator is independent of $B_{2c}$,
+{func}`~nearax.optimize_B2c` computes $u$ and $v$ from a single LU factorization with two
+right-hand sides ($B_{2c} = 0$ and $B_{2c} = 1$) and minimizes the weighted variance exactly,
 
 $$
 B_{2c}^\star = -\frac{\langle\tilde u\,\tilde v\rangle_w}{\langle\tilde v^2\rangle_w},

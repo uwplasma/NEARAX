@@ -3,9 +3,10 @@
 `order="r2"` solves the complete $O(r^2)$ system of {cite:t}`landreman2019highorder`
 (their equations 36-54) with pressure $p_2$ and current $I_2$ both allowed to be nonzero.
 The constants $B_{2c}$ and $B_{2s}$ are inputs. Below, $\ell' = |G_0|/B_0$, $s = s_Gs_\psi$,
-$c_I = s_\psi I_2/B_0$ and a prime is $d/d\varphi$. The equations are shown for quasisymmetry
-(constant $B_0$, $X_{1s} = 0$). The code holds them as in appendix A.2, with $B_0(\varphi)$ and
-$X_{1s}$, which quasi-isodynamic fields will need; second order is not yet available for those.
+$c_I = s_\psi I_2/B_0$ and a prime is $d/d\varphi$. The equations below are shown for quasisymmetry (constant $B_0$, $X_{1s} = 0$). The code
+writes the coupled system as one residual, following appendix A.2 of
+{cite:t}`landreman2019highorder`. It keeps $B_0(\varphi)$, $X_{1s}$, $\beta_0$ and $\beta_{1c}$.
+Public second-order solves cover quasisymmetry only. `Qic` has no `order` argument.
 
 ## Explicit stages
 
@@ -100,7 +101,7 @@ condition estimate (and the exact one only with `diagnostics=True`), and three f
 `finite`, `converged` (each column's relative residual $\le 10^{-11}$, or in 64-bit
 arithmetic when `well_conditioned` holds, within the operator-scaled roundoff allowance
 capped at $10\times$ the base tolerance) and `well_conditioned` (estimate $\le 10^{12}$). Derivatives are NaN when `converged` is false. The system becomes
-ill-conditioned as $\iota_N\to 0$; check the report rather than expecting a warning from
+ill-conditioned as $\iota_N\to 0$, so check the report rather than expecting a warning from
 compiled code. Section 5.1 gives a condition estimate of {{ ls51_linear_condition }}.
 
 ## $B_{20}$ and $G_2$
@@ -112,7 +113,7 @@ B_{20} = B_0\left[\kappa X_{20} - \frac{Z_{20}'}{\ell'} + \frac{\bar\eta^2}{2}
 G_2 = -\frac{\mu_0 p_2 G_0}{B_0^2} - \iota I_2.
 $$
 
-Quasisymmetry at second order needs $B_{20}$ constant; its variation measures the
+Quasisymmetry at second order needs $B_{20}$ constant, and its variation measures the
 violation. The solution stores the mean over $\varphi$ `B20_mean`, the anomaly
 $B_{20} - \langle B_{20}\rangle$, `B20_residual`
 $=\langle(B_{20} - \langle B_{20}\rangle)^2\rangle^{1/2}/B_0$, and

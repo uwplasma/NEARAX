@@ -1,7 +1,7 @@
 # Theory
 
 The equations and algorithms implemented in the package, in the order a solve runs. Signs
-and conventions are those of the code; references are at the bottom.
+and conventions are those of the code, with references at the bottom.
 
 ```{toctree}
 :maxdepth: 1

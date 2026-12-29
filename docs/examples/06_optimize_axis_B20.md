@@ -2,7 +2,7 @@
 
 Compares database configuration 57409 {cite}`curvo2025deep` after exact $B_{2c}$
 elimination with an eight-mode axis refined from it by bounded least squares on the
-$B_{20}$ anomaly (the refined coefficients are written in the script; the optimizer
+$B_{20}$ anomaly (the refined coefficients are written in the script, and the optimizer
 pattern is in {doc}`../user_guide/differentiation`). The weighted $B_{20}$ residual drops by
 about $2.4\times10^8$.
 
