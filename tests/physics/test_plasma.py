@@ -383,3 +383,5 @@ def test_plasma_field_rejects_quasi_isodynamic_solutions():
             fn(q, formal_radius=0.01)
     with pytest.raises(NotImplementedError, match="quasisymmetric"):
         zero_current_gradient(q, jnp.zeros((51, 3)), formal_radius=0.01)
+    with pytest.raises(NotImplementedError, match="quasisymmetric"):
+        nax.regularized_axis_integral(q)

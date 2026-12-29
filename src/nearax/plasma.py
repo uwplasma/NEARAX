@@ -307,6 +307,10 @@ def regularized_axis_integral(solution: NearAxisSolution) -> jax.Array:
     :func:`arclength_boozer_angle`.
     """
 
+    if solution.qi is not None:
+        raise NotImplementedError(
+            "Plasma-current field is implemented for quasisymmetric solutions only."
+        )
     source_varphi, source_position, source_tangent, weights = _full_torus_axis_samples(solution)
     nphi = solution.inputs.nphi
     geometry = solution.geometry

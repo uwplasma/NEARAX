@@ -379,6 +379,28 @@ def test_qic_second_and_third_order_equations_symmetry_and_diagnostics():
     np.testing.assert_allclose(q3.X3s1, q3.X1s * q3.flux_constraint_coefficient, atol=1e-14)
     np.testing.assert_allclose(q3.X3c1, q3.X1c * q3.flux_constraint_coefficient, atol=1e-14)
 
+    # Surface displacement difference (r3 - r2) / r^3 reproduces X3c1, X3s1, Y3c1, Y3s1 exactly.
+    from nearax.vmec import frenet_displacements
+
+    r_check = 0.02
+    theta_check = jnp.linspace(0.0, 2 * jnp.pi, 16, endpoint=False)[:, None]
+    X_r2, Y_r2, Z_r2 = frenet_displacements(q2, r_check, theta_check, q3.phi[None, :])
+    X_r3, Y_r3, Z_r3 = frenet_displacements(q3, r_check, theta_check, q3.phi[None, :])
+    v = theta_check + q3.helicity * q3.nfp * q3.varphi[None, :]
+    np.testing.assert_allclose(
+        (X_r3 - X_r2) / r_check**3,
+        q3.X3c1[None, :] * jnp.cos(v) + q3.X3s1[None, :] * jnp.sin(v),
+        atol=1e-12,
+        rtol=1e-12,
+    )
+    np.testing.assert_allclose(
+        (Y_r3 - Y_r2) / r_check**3,
+        q3.Y3c1[None, :] * jnp.cos(v) + q3.Y3s1[None, :] * jnp.sin(v),
+        atol=1e-12,
+        rtol=1e-12,
+    )
+    np.testing.assert_allclose(Z_r3 - Z_r2, 0.0, atol=1e-14)
+
     # Shifted-grid beta_0(phi=0) = 0 preserves exact stellarator symmetry at finite p2.
     period = 2 * np.pi / q2.nfp
     phi0 = q2.phi[0]

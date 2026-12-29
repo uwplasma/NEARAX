@@ -629,7 +629,8 @@ def Qic(
     The radial cosine modes ``inflection_modes = (even, odd)`` are overwritten so that the
     curvature vanishes at ``phi = 0`` and ``pi/nfp``. ``nphi`` must be odd. Arrays,
     ``k_second_order_SS``, ``delta``, ``sigma0``, ``I2``, and ``p2`` are differentiable. An
-    invalid configuration or a failed solve raises ``ValueError``; under a JAX transformation
+    invalid configuration or a failed first-order solve raises ``ValueError`` (check
+    ``linear_report.converged`` at ``order="r2"`` and ``"r3"``); under a JAX transformation
     ``iota``, ``sigma`` and their derivatives are NaN.
     """
 

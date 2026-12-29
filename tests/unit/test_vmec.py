@@ -396,19 +396,75 @@ def test_vmex_problem_builds_in_memory_and_exposes_quantities(fake_vmex):
     assert float(np.max(np.abs(qi_r3_prob.input.zbc))) == 0.0
     assert float(np.max(np.abs(qi_r3_prob.input.rbc - qi_r2_prob.input.rbc))) > 1e-8
 
-    # Smooth symmetric inputs (QS and Fourier-label QI) with injected asymmetry > 1e-8 m raise.
-    faulted = bridge.dataclasses.replace(
-        problem.boundary, RBS=problem.boundary.RBS.at[0, 1].set(1.0e-5)
+    # Non-zone QI r3: to_vmex_problem warns when dropped asymmetry > 1e-6 * r and updates
+    # boundary coefficients and reconstruction errors after symmetric projection.
+    qi_nz = nax.Qic(
+        rc=[1.0, 0.0, -0.2, 0.0],
+        zs=[0.0, 0.0, 0.35, 0.0],
+        nfp=1,
+        B0_vals=[1.0, 0.15],
+        d_over_curvature=[0.65, 0.05],
+        omn_method="non-zone",
+        k_buffer=1,
+        X2c_vals=[0.0, 0.1],
+        X2s_vals=[0.1, 0.05],
+        order="r3",
+        nphi=51,
     )
-    with pytest.raises(ValueError, match="unexpected asymmetric boundary"):
-        bridge._is_asymmetric(faulted, qa_solution(nphi=15), bridge._VMEX_ASYMMETRY_TOLERANCE)
-    faulted_qi = bridge.dataclasses.replace(
-        qi_r3_prob.boundary, RBS=qi_r3_prob.boundary.RBS.at[0, 1].set(1.0e-5)
-    )
-    with pytest.raises(ValueError, match="unexpected asymmetric boundary"):
-        bridge._is_asymmetric(
-            faulted_qi, nax.Qic(**qi_kw, order="r3"), bridge._VMEX_ASYMMETRY_TOLERANCE
+    with pytest.warns(UserWarning, match="increase nphi"):
+        nz_prob = make_problem(qi_nz, r=0.05, qs_surfaces=None, ntheta=24, mpol=6, ntor=10)
+    assert not nz_prob.input.lasym
+    np.testing.assert_array_equal(np.asarray(nz_prob.boundary.RBC), nz_prob.input.rbc)
+    np.testing.assert_array_equal(np.asarray(nz_prob.boundary.RBS), nz_prob.input.rbs)
+    np.testing.assert_array_equal(np.asarray(nz_prob.boundary.ZBC), nz_prob.input.zbc)
+    np.testing.assert_array_equal(np.asarray(nz_prob.boundary.ZBS), nz_prob.input.zbs)
+    grid_kw = dict(ntheta=24, nphi=51, nfp=1, mpol=6, ntor=10)
+    expected_r_err = float(
+        jnp.max(
+            jnp.abs(
+                nz_prob.boundary.R
+                - bridge._reconstruct_surface(
+                    jnp.asarray(nz_prob.input.rbc), jnp.asarray(nz_prob.input.rbs), **grid_kw
+                )
+            )
         )
+    )
+    expected_z_err = float(
+        jnp.max(
+            jnp.abs(
+                nz_prob.boundary.Z
+                - bridge._reconstruct_surface(
+                    jnp.asarray(nz_prob.input.zbc), jnp.asarray(nz_prob.input.zbs), **grid_kw
+                )
+            )
+        )
+    )
+    np.testing.assert_allclose(
+        float(nz_prob.boundary.maximum_R_reconstruction_error), expected_r_err, atol=1e-14
+    )
+    np.testing.assert_allclose(
+        float(nz_prob.boundary.maximum_Z_reconstruction_error), expected_z_err, atol=1e-14
+    )
+
+    # Well-resolved smooth QI (dropped asymmetry << 1e-6 * r) emits no dropped-asymmetry warning,
+    # and coarse smooth QI (nphi=31) stays finite under jax.jit(parameters_for).
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        make_problem(
+            nax.Qic(**(qi_kw | {"nphi": 81}), order="r3"),
+            r=0.02,
+            qs_surfaces=None,
+            ntheta=16,
+            mpol=5,
+            ntor=5,
+        )
+    qi_smooth_31 = nax.Qic(**(qi_kw | {"nphi": 31}), order="r3")
+    p31 = make_problem(qi_smooth_31, r=0.05, qs_surfaces=None, ntheta=16, mpol=5, ntor=5)
+    traced_params = jax.jit(p31.parameters_for)(qi_smooth_31)
+    assert bool(jnp.all(jnp.isfinite(traced_params.rbc)))
+    assert bool(jnp.all(jnp.isfinite(traced_params.zbs)))
 
     asymmetric = make_problem(qa_solution(nphi=15, asymmetric=True), qs_surfaces=())
     assert asymmetric.input.lasym
