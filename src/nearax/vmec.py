@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import partial
@@ -19,6 +20,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from nearax.geometry import Axis
 from nearax.models import NearAxisSolution
 from nearax.second_order import MU0
 
@@ -366,6 +368,82 @@ def vmec_boundary(
     )
 
 
+@jax.jit
+def _vmec_start_folds(boundary: VmecBoundary, axis: Axis) -> jax.Array:
+    """Whether VMEC's first guess of the inner surfaces folds over.
+
+    VMEC scales the boundary mode ``m`` with ``rho**m`` and moves the ``m = 0`` part from the
+    axis with ``rho**2``. The Jacobian ``R_rho Z_theta - R_theta Z_rho`` must keep one sign.
+    After a fold VMEC tries another axis, which helps in some cases only.
+    """
+
+    mpol, ntor = boundary.mpol, boundary.ntor
+    ntheta, nphi = 4 * max(mpol, 16), 4 * max(ntor, axis.rc.size, 12)  # four points per period
+    grid = dict(ntheta=ntheta, nphi=nphi, nfp=axis.nfp, mpol=mpol, ntor=ntor)
+    modes = jnp.arange(mpol + 1)
+    angle = jnp.arange(axis.rc.size)[:, None] * 2 * jnp.pi * jnp.arange(nphi) / nphi
+    R_axis = axis.rc @ jnp.cos(angle) + axis.rs @ jnp.sin(angle)
+    Z_axis = axis.zc @ jnp.cos(angle) + axis.zs @ jnp.sin(angle)
+
+    def surface(rho):
+        scale = rho ** jnp.where(modes == 0, 2, modes)
+        R, Z = (
+            _reconstruct_surface(scale * cosine, scale * sine, **grid) + (1 - rho**2) * center
+            for cosine, sine, center in (
+                (boundary.RBC, boundary.RBS, R_axis),
+                (boundary.ZBC, boundary.ZBS, Z_axis),
+            )
+        )
+        R_theta, Z_theta = (
+            _reconstruct_surface(modes * scale * sine, -modes * scale * cosine, **grid)
+            for cosine, sine in ((boundary.RBC, boundary.RBS), (boundary.ZBC, boundary.ZBS))
+        )
+        return (R, Z), (R_theta, Z_theta)
+
+    def jacobian(rho):
+        _, (R_rho, Z_rho), (R_theta, Z_theta) = jax.jvp(
+            surface, (rho,), (jnp.ones_like(rho),), has_aux=True
+        )
+        return R_rho * Z_theta - R_theta * Z_rho
+
+    values = jax.vmap(jacobian)(jnp.linspace(0.05, 1, 20))
+    return jnp.min(values) * jnp.max(values) <= 0
+
+
+def _warn_if_radius_too_large(
+    solution: NearAxisSolution, boundary: VmecBoundary, radius: float, **resolution: int
+) -> None:
+    """Say which limit applies: the expansion's own or that of VMEC's first guess.
+
+    The bisection finds one smaller radius without a detected fold, not the largest one.
+    """
+
+    if solution.second_order is not None and radius >= float(solution.r_singularity):
+        warnings.warn(
+            f"r = {radius:.3g} is at or above r_singularity = {float(solution.r_singularity):.3g}, "
+            "where the surfaces of the near-axis expansion touch.",
+            stacklevel=3,
+        )
+        return
+    axis = solution.inputs.axis
+    if not _vmec_start_folds(boundary, axis):
+        return
+    low, high = 0.0, radius
+    for _ in range(7):
+        middle = (low + high) / 2
+        if _vmec_start_folds(vmec_boundary(solution, middle, **resolution), axis):
+            high = middle
+        else:
+            low = middle
+    free = f"No fold was detected at r = {low:.3g}." if low else "Smaller radii tried fold too."
+    warnings.warn(
+        f"VMEC may not start or converge at r = {radius:.3g}: its first guess, the boundary "
+        "scaled to the axis, folds over. This is a limit of VMEC's start, not of the expansion. "
+        + free,
+        stacklevel=3,
+    )
+
+
 def _validated_resolution(
     solution: NearAxisSolution, *, ntheta: int, mpol: int, ntor: int, newton_iterations: int
 ) -> None:
@@ -525,6 +603,9 @@ def to_vmec(
             "newton_iterations; no VMEC input was written."
         )
 
+    _warn_if_radius_too_large(
+        solution, boundary, radius, ntheta=ntheta, mpol=mpol, ntor=effective_ntor
+    )
     lasym = _is_asymmetric(boundary, solution, tolerance=coefficient_tolerance)
     inputs = solution.inputs
     axis = inputs.axis
