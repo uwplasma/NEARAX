@@ -42,7 +42,7 @@ jobs:
                   for target in node.targets:
                       if isinstance(target, ast.Name) and target.id == "__version__":
                           version = ast.literal_eval(node.value)
-          tag = os.environ["GITHUB_REF_NAME"].lstrip("v")
+          tag = os.environ["GITHUB_REF_NAME"].removeprefix("v")
           if version is None or tag != version:
               raise SystemExit(f"Release tag {tag!r} does not match __version__ {version!r}")
           PY
@@ -103,5 +103,3 @@ jobs:
           name: distributions
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          skip-existing: true

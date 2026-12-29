@@ -1,5 +1,5 @@
 # Numerical inputs from landreman/pyQSC cd75359ea47548d5db7ccb458c100085c04ba1bc
-# qsc/configurations.py, Matt Landreman (BSD-2-Clause).
+# qsc/configurations.py, Matt Landreman (BSD-2-Clause, see LICENSE).
 
 ["r1 section 5.1"]
 rc = [1, 0.045]

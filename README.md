@@ -24,7 +24,7 @@ differentiated at the converged solution.
 ## Install
 
 ```bash
-python -m pip install nearax
+python -m pip install git+https://github.com/uwplasma/NEARAX.git
 ```
 
 JAX must run in 64-bit mode (`export JAX_ENABLE_X64=1`); the package does not change

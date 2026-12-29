@@ -8,7 +8,7 @@ along a later axis of a constant array can give wrong values. The test suite pas
 your own code can be affected, so prefer Python 3.11 or newer.
 
 ```bash
-python -m pip install nearax
+python -m pip install git+https://github.com/uwplasma/NEARAX.git
 ```
 
 This installs the solver, diagnostics, field-jet tools, VMEC export and Matplotlib
