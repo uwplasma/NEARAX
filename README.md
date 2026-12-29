@@ -3,54 +3,83 @@
 [![Tests](https://github.com/uwplasma/NEARAX/actions/workflows/tests.yml/badge.svg)](https://github.com/uwplasma/NEARAX/actions/workflows/tests.yml)
 [![Coverage](https://codecov.io/gh/uwplasma/NEARAX/graph/badge.svg)](https://codecov.io/gh/uwplasma/NEARAX)
 [![Docs](https://readthedocs.org/projects/nearax/badge/?version=latest)](https://nearax.readthedocs.io/en/latest/)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Differentiable near-axis construction of quasisymmetric stellarators in JAX.
+NEARAX constructs quasisymmetric and quasi-isodynamic stellarator equilibria near the magnetic axis in JAX. Solutions are immutable JAX pytrees. NEARAX uses [SOLVAX](https://github.com/uwplasma/SOLVAX) for implicit differentiation of the first-order solve and, for second-order QS, the dense linear system.
 
-NEARAX solves the Garren-Boozer near-axis equations for a given magnetic axis: the
-first-order $\sigma$ equation for the rotational transform, the complete second-order
-system at finite pressure and current, and the pyQSC-compatible third-order boundary
-correction. It computes the on-axis field, gradient and Hessian, the singular radius,
-Mercier terms and $B_{20}$ diagnostics, separates the plasma field from the external
-(coil) field on the axis, and exports VMEC inputs or differentiable VMEX equilibria.
-Solutions are immutable JAX pytrees; `solve` is jitted, and the implicit solves are
-differentiated at the converged solution.
+![Quasi-axisymmetric, quasi-helical, and quasi-isodynamic near-axis stellarator surfaces colored by magnetic field strength](docs/_static/figures/overview.webp)
 
-<p align="center">
-  <img src="docs/_static/figures/overview.png" width="480"
-       alt="Four-period finite-pressure stellarator surface constructed near the axis">
-</p>
+Near-axis flux surfaces colored by magnetic field strength $|B|$: toroidal contours for quasi-axisymmetry (`precise QA`, $n_{\mathrm{fp}}=2$, $r=0.15\ \mathrm{m}$), helical contours for quasi-helical symmetry (`2022 QH nfp4 well`, $n_{\mathrm{fp}}=4$, $r=0.12\ \mathrm{m}$), and poloidally closed contours for smooth quasi-isodynamicity ($n_{\mathrm{fp}}=1$, $r=0.08\ \mathrm{m}$).
 
-## Install
+## Capabilities at a glance
+
+| Area | Scope |
+| --- | --- |
+| First-order QS | Periodic $\sigma$ Riccati solve for $\iota$, elliptical cross-sections, elongation, $\nabla\mathbf{B}$, and $L_{\nabla B}$ |
+| Second-order QS | Finite-$p_2$, finite-$I_2$ system for $X_{20}$, $Y_{20}$, second harmonics, $B_{20}$, and $G_2$ |
+| Third-order QS | pyQSC-compatible $O(r^3)$ flux-constraint boundary correction (`order="r3"`) |
+| Smooth first-order QI | `Qic` with signed Frenet frames, iterative Boozer $\varphi$, and smooth field-line labels |
+| Diagnostics and jets | On-axis field, gradient, and Hessian (`total_field_jet`), singular radius $r_{\mathrm{sing}}$, Mercier terms, exact `optimize_B2c` |
+| Plasma-coil separation | Matched free-space plasma field, gradient, and Hessian subtracted to give vacuum coil targets |
+| Differentiation | Compiled `jax.jit` solves, `jax.vmap` batching, and SOLVAX implicit JVPs and VJPs with NaN guards |
+| Equilibrium and coils | Fixed-boundary VMEC `&INDATA` export (`to_vmec`), differentiable VMEX bridge (`to_vmex_problem`), and ESSOS adapter |
+
+## Installation
+
+Install from GitHub (Python 3.10 or newer, Python 3.11+ recommended for JAX 0.8.2+):
 
 ```bash
 python -m pip install git+https://github.com/uwplasma/NEARAX.git
 ```
 
-JAX must run in 64-bit mode (`export JAX_ENABLE_X64=1`); the package does not change
-JAX settings on import.
+This installs the solver, diagnostics, field-jet tools, VMEC exporter, and Matplotlib plotting helpers. Install [VMEX](https://github.com/uwplasma/VMEX) separately (`python -m pip install vmex`) for the differentiable equilibrium bridge.
 
-## Example
+Enable 64-bit JAX arithmetic before creating arrays (NEARAX does not mutate global JAX settings on import):
+
+```bash
+export JAX_ENABLE_X64=1
+```
+
+Or call `jax.config.update("jax_enable_x64", True)` at the top of a script.
+
+## Quickstart
+
+### Python API
+
+NEARAX bundles 20 published quasisymmetric presets via `Qsc.from_paper` alongside the general `solve` entry point. The snippet below solves section 5.1 of Landreman and Sengupta (2019) at second order and differentiates $B_{20}$ variation through both implicit solves:
 
 ```python
 import jax
 jax.config.update("jax_enable_x64", True)
 import nearax as nax
 
-# Landreman & Sengupta (2019), section 5.1
-solution = nax.Qsc(rc=[1.0, 0.155, 0.0102], zs=[0.0, 0.154, 0.0111], nfp=2,
-                   etabar=0.64, B2c=-0.00322, order="r2", nphi=61)
+solution = nax.Qsc.from_paper("r2 section 5.1", order="r2", nphi=61)
 assert solution.root_report.converged and solution.linear_report.converged
-print(solution.iota, solution.B20_variation, solution.r_singularity)
+print(f"iota = {float(solution.iota):.6f}")
+print(f"B20 variation = {float(solution.B20_variation):.6f} T/m^2")
+print(f"r_singularity = {float(solution.r_singularity):.6f} m")
 
-# gradient of the B20 variation with respect to etabar, through both implicit solves
-grad = jax.grad(lambda e: nax.solve(axis=solution.axis, etabar=e, B2c=-0.00322,
-                                    order=2, nphi=61).B20_variation)(0.64)
+grad_b20 = jax.grad(
+    lambda e: nax.solve(
+        axis=solution.axis, etabar=e, B2c=-0.00322, order=2, nphi=61
+    ).B20_variation
+)(0.64)
+print(f"d(B20 variation)/d(etabar) = {float(grad_b20):.6f}")
 ```
 
-Save the inputs below as `case.toml` and run `nearax case.toml` after
-installation. Use top-level `Qsc` keywords with numeric arrays for the axis,
-integers for counts and signs, and a boolean for `diagnostics`.
+Output:
+
+```text
+iota = -0.420473
+B20 variation = 0.374326 T/m^2
+r_singularity = 0.225790 m
+d(B20 variation)/d(etabar) = -3.268225
+```
+
+### Command line
+
+Save top-level `Qsc` inputs as `case.toml` and run `nearax case.toml`. The command enables 64-bit mode and prints a JSON summary with rotational transform, axis length, maximum elongation, residuals, and second- or third-order diagnostics.
 
 ```toml
 rc = [1.0, 0.155, 0.0102]
@@ -62,30 +91,99 @@ order = "r2"
 nphi = 61
 ```
 
-The command enables 64-bit precision and prints a JSON record with iota,
-axis length, maximum elongation and the sigma residual. Second and third
-order add B20 variation and singular radius. Third order also reports the
-flux constraint residual. Invalid input or a failed solve exits with an error.
-Use Python for gradients and `root_options`.
+```bash
+nearax case.toml
+```
 
-## Results at a glance
+## Highlights
 
-All field quantities are relative to the on-axis field $B_0$ and the major radius $R_0$.
+### Second-order quasisymmetry and exact $B_{2c}$ optimization
 
-| | |
-|---|---|
-| ![Convergence](docs/_static/figures/convergence.png) | Spectral convergence with axis resolution: (a) rotational transform and $B_{20}$ against pyQSC (Landreman & Sengupta 2019, section 5.1); (b) divergence of the field jet; (c) the regularized full-axis integral of the plasma field, fourth order with the endpoint kink correction, second order without. |
-| ![Plasma and external field](docs/_static/figures/example_10.png) | The on-axis field split into the plasma field and the external (coil) field, in the Frenet frame (`examples/10_plasma_external_field_jet.py`). The coils must supply the external part, not the total. |
-| ![B20](docs/_static/figures/example_06.png) | Quasisymmetry at second order: $B_{20}$ variation of a database configuration and after axis optimization (`examples/06_optimize_axis_B20.py`). |
-| ![Finite-pressure B20](docs/_static/figures/example_03.png) | Second order at finite pressure and zero current (`examples/03_second_order_finite_beta.py`). |
-| ![VMEC export](docs/_static/figures/example_13.png) | VMEC boundary export: cross-sections on uniform cylindrical angle and the boundary Fourier spectrum (`examples/13_vmec_export.py`). |
+Second-order solutions solve the finite-pressure, finite-current Garren-Boozer system and check both $B_{20}(\varphi)$ uniformity and the flux-surface singularity radius $r_{\mathrm{sing}}$. Because the second-order operator is linear in $B_{2c}$, `optimize_B2c` finds the exact $B_{2c}$ minimizing the $B_{20}$ variance in one linear factorization without an outer loop:
 
-## Documentation
+```python
+opt = nax.optimize_B2c(solution)
+print(f"optimal B2c = {float(opt.B2c_optimal):.5f}, B20 variation = {float(opt.solution.B20_variation):.4f} T/m^2")
+# optimal B2c = -0.49173, B20 variation = 0.1405 T/m^2
+```
 
-<https://github.com/uwplasma/NEARAX/tree/main/docs> has the theory (every equation and algorithm), a user
-guide, one page per script in [`examples/`](examples), and the API. Validation studies and
-publication figures are in
-[plasma-coil-fields](https://github.com/rogeriojorge/plasma-coil-fields/tree/pyqsc-jax-validation/pyqsc_jax_validation).
+<p align="center">
+  <img src="docs/_static/figures/stellarator_rotation.webp" width="380"
+       alt="Rotating 3D view of the 2022 QH nfp4 well near-axis stellarator colored by magnetic field strength">
+</p>
 
-NEARAX follows [pyQSC](https://github.com/landreman/pyQSC) by Matt Landreman and is
-used by [ESSOS](https://github.com/uwplasma/ESSOS) for coil design. MIT licensed.
+### Smooth quasi-isodynamic fields
+
+`Qic` constructs first-order quasi-isodynamic fields around axes with vanishing curvature at the field-strength extrema, using signed Frenet frames and smooth field-line label maps (see the [smooth QI guide](https://nearax.readthedocs.io/en/latest/user_guide/qi_smooth_methods.html) for label modes and spline options):
+
+```python
+qi = nax.Qic(
+    rc=[1.0, 0.0, -0.2],
+    zs=[0.0, 0.0, 0.35],
+    nfp=1,
+    B0_vals=[1.0, 0.1],
+    d_svals=[0.0, 1.08, 0.26, 0.46],
+    omn_method="simple-fourier",
+    k_buffer=5,
+    nphi=181,
+)
+print(f"iota = {float(qi.iota):.4f}, max elongation = {float(qi.elongation.max()):.2f}")
+# iota = 0.5882, max elongation = 5.10
+```
+
+<p align="center">
+  <img src="docs/_static/figures/example_16.png" width="540"
+       alt="Contours of magnetic field strength in Boozer angles for a first-order quasi-isodynamic stellarator">
+</p>
+
+For comparison, [example 16](examples/16_first_order_qi.py) shows the buffered (`omn_method="buffer"`, `nphi=151`) solution at `r = 0.02` m. The dotted lines mark the buffer edges and the dashed line follows one field line.
+
+### On-axis field jets and plasma-coil separation
+
+`total_field_jet` evaluates the on-axis magnetic field, gradient, and Hessian in regular coordinates. At finite pressure or current, `plasma_hessian_on_axis` subtracts the matched free-space plasma contribution to produce the vacuum external coil targets used by [ESSOS](https://github.com/uwplasma/ESSOS).
+
+![Spectral convergence of rotational transform, B20, field-jet divergence, and regularized plasma axis integral](docs/_static/figures/convergence.png)
+
+On section 5.1 at $n_\phi = 61$ versus 361, $\iota$ agrees to $1.2 \times 10^{-15}$ and scaled $B_{20}[0]$ to $1.0 \times 10^{-9}$, while panel (c) shows fourth-order convergence of the regularized plasma-field integral on DB52521.
+
+### VMEC and differentiable VMEX export
+
+`vmec_boundary` returns a jittable, differentiable Fourier boundary on uniform cylindrical angles, `to_vmec` writes standard fixed-boundary `&INDATA` files, and `to_vmex_problem` builds an in-memory [VMEX](https://github.com/uwplasma/VMEX) problem for end-to-end optimization:
+
+```python
+export = nax.to_vmec(solution, "input.qa", r=0.05, mpol=8, ntor=10)
+problem = nax.to_vmex_problem(solution, r=0.02, mpol=6, ntor=6, ns_array=(15, 31))
+```
+
+### Differentiation and performance
+
+Both implicit solves use SOLVAX custom JVP and VJP rules, reusing one LU factorization for the primal second-order solve and its adjoint and masking tangents to NaN if either solve fails to converge.
+
+From [`docs/_static/figures/measurements.json`](docs/_static/figures/measurements.json) (Apple arm64 CPU, `float64`, section 5.1 at `nphi=61`, `order=2`, matching the [differentiation guide](https://nearax.readthedocs.io/en/latest/user_guide/differentiation.html)):
+
+| Operation | First call incl. compilation | Warm median |
+| --- | --- | --- |
+| Second-order solve (`solve`) | 0.6 s | 0.95 ms |
+| Jitted grad of $B_{20}$ variation (`jax.grad`) | 0.8 s | 0.56 ms |
+
+With step `eps = 1e-5` at `nphi = 61`, the implicit derivative `d(B20_variation)/d(etabar)` matches a centered finite difference to relative error `7.1e-09` (see `docs/scripts/measurements.py`). Independent parameter sweeps batch directly with `jax.vmap` (see [`examples/07_build_database.py`](examples/07_build_database.py)).
+
+## Examples and documentation
+
+Full documentation, governing equations, tutorials, and API reference are hosted at [nearax.readthedocs.io](https://nearax.readthedocs.io/en/latest/). Runnable scripts live in [`examples/`](examples/):
+
+| Script | Topic |
+| --- | --- |
+| [`01_first_order_qa.py`](examples/01_first_order_qa.py), [`02_first_order_qh.py`](examples/02_first_order_qh.py) | First-order QA and QH solves |
+| [`03_second_order_finite_beta.py`](examples/03_second_order_finite_beta.py) | Second-order finite-pressure equilibrium |
+| [`05_optimal_B2c.py`](examples/05_optimal_B2c.py), [`06_optimize_axis_B20.py`](examples/06_optimize_axis_B20.py) | Exact $B_{2c}$ elimination and axis optimization |
+| [`07_build_database.py`](examples/07_build_database.py) | Batched `jax.vmap` parameter scan with sensitivities |
+| [`09_total_field_jet.py`](examples/09_total_field_jet.py), [`10_plasma_external_field_jet.py`](examples/10_plasma_external_field_jet.py) | Total, plasma, and external coil field jets |
+| [`13_vmec_export.py`](examples/13_vmec_export.py), [`14_vmex_radial_profiles.py`](examples/14_vmex_radial_profiles.py) | VMEC export and differentiable VMEX profiles |
+| [`16_first_order_qi.py`](examples/16_first_order_qi.py), [`17_qi_smoothness_comparison.py`](examples/17_qi_smoothness_comparison.py) | First-order QI and smooth label comparison |
+
+Validation benchmarks and resolved-volume Biot-Savart studies live in [plasma-coil-fields](https://github.com/rogeriojorge/plasma-coil-fields/tree/pyqsc-jax-validation/pyqsc_jax_validation).
+
+## Credits and license
+
+NEARAX follows the near-axis conventions of [pyQSC](https://github.com/landreman/pyQSC) by Matt Landreman, relies on [SOLVAX](https://github.com/uwplasma/SOLVAX) for implicit differentiation, and integrates with [VMEX](https://github.com/uwplasma/VMEX) and [ESSOS](https://github.com/uwplasma/ESSOS). Released under the MIT license (see [`LICENSE`](LICENSE) for third-party notices).
