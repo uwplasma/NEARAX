@@ -1,0 +1,33 @@
+# Paired CLI deck for examples/19_finite_beta_qi_r2_r3.py
+# Shaped finite-beta nfp = 1 spline QI configuration (24/25 knots from project_qi_X2_splines).
+# Run with: nearax examples/19_finite_beta_qi_r2_r3.toml --pretty
+
+[equilibrium]
+kind = "qic"
+order = "r3"
+nphi = 101
+p2 = -250000.0
+
+[axis]
+rc = [1.0, 0.0, -0.37537291, 0.0, 0.06404308, 0.0, -0.00572616]
+zs = [0.0, 0.0, -0.25548563, 0.0, 0.05035951, 0.0, -0.00445664]
+nfp = 1
+
+[qi]
+B0_spline = [1.16, 1.113137, 1.0, 0.886863, 0.84]
+d_over_curvature_spline = [0.594653, 0.5609, 0.580037, 0.580613, 0.579437]
+omn_method = "non-zone-fourier"
+k_buffer = 1
+inflection_modes = [6, 1]
+
+[second_order]
+X2c_spline = [0.650356, 2.347613, 3.354367, 2.605796, 1.596349, 0.94861, 0.646705, 0.500324, 0.453382, 0.418573, 0.402079, 0.327617, 0.230924, 0.039192, -0.116785, -0.315512, -0.340279, -0.414662, -0.222038, -0.212136, 0.179105, 0.030079, -0.520342, -3.738811]
+X2s_spline = [-0.003186, -0.131458, -0.962693, -1.935836, -1.882307, -1.376721, -0.966612, -0.758375, -0.670722, -0.647519, -0.626827, -0.562962, -0.414521, -0.182537, 0.070166, 0.263458, 0.337122, 0.312179, 0.20998, 0.097918, -0.020852, -0.055626, 0.119638, 0.360714, 0.039486]
+
+[diagnostics]
+b20 = true
+singularity = true
+residuals = true
+qi_r2 = true
+
+[field_jet]

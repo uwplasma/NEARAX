@@ -5,12 +5,14 @@ Equation numbers below are theirs. Primes and ``D`` are derivatives in the Booze
 ``psi = Bbar r**2 / 2`` and ``lp = |G0| / B0``.
 """
 
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from nearax.models import LinearSolveReport, NearAxisSolution, SecondOrderData
 from nearax.solvers import (
@@ -20,7 +22,13 @@ from nearax.solvers import (
     _linear_columns_converged,
     implicit_dense_linear_solve,
 )
-from nearax.spectral import _untwist, fourier_interpolate, periodic_antiderivative
+from nearax.spectral import (
+    _untwist,
+    even_periodic_spline,
+    fourier_interpolate,
+    odd_periodic_spline,
+    periodic_antiderivative,
+)
 
 MU0 = 4e-7 * jnp.pi
 
@@ -286,8 +294,9 @@ def _solve_given_X2(first_order: NearAxisSolution, X2s: jax.Array, X2c: jax.Arra
 def _qi_X2_profiles(first_order: NearAxisSolution) -> tuple[jax.Array, jax.Array]:
     """Evaluate stellarator-symmetric QI ``(X2s, X2c)`` on the Boozer-angle grid.
 
-    ``X2c`` is odd in ``varphi`` (sine series, index 0 unused) and ``X2s`` is even
-    (cosine series), matching the signed-Frenet parity of a QI axis.
+    ``X2c`` is odd in ``varphi`` (sine modes plus optional odd periodic degree-7
+    spline on interior half-period knots) and ``X2s`` is even (cosine modes plus
+    optional even periodic degree-7 spline on ``[0, pi/nfp]``).
     """
 
     inputs = first_order.inputs
@@ -296,8 +305,147 @@ def _qi_X2_profiles(first_order: NearAxisSolution) -> tuple[jax.Array, jax.Array
     x2c_modes = jnp.atleast_1d(inputs.X2c_vals)
     x2s_modes = jnp.atleast_1d(inputs.X2s_vals)
     X2c = jnp.sin(varphi[:, None] * nfp * jnp.arange(x2c_modes.size)) @ x2c_modes
+    if (spline_c := inputs.X2c_spline.size) > 0:
+        knot_c = jnp.pi / nfp / (spline_c + 1)
+        X2c = X2c + odd_periodic_spline(inputs.X2c_spline, varphi / knot_c)
     X2s = jnp.cos(varphi[:, None] * nfp * jnp.arange(x2s_modes.size)) @ x2s_modes
+    if (spline_s := inputs.X2s_spline.size) > 0:
+        knot_s = jnp.pi / nfp / (spline_s - 1)
+        X2s = X2s + even_periodic_spline(inputs.X2s_spline, varphi / knot_s)
     return X2s, X2c
+
+
+def _qi_dB0_safe(B0: jax.Array, D: jax.Array) -> jax.Array:
+    """Return ``D @ B0``, rejecting degenerate flat ``B0`` and guarding AD denominators.
+
+    Second-order QI formulas assume a single magnetic well with simple turning
+    points at ``varphi = 0`` and ``varphi = pi / nfp`` (off the shifted grid).
+    """
+
+    dB0 = D @ B0
+    if not isinstance(dB0, jax.core.Tracer):
+        scale = max(float(np.max(np.abs(np.asarray(B0)))), 1.0)
+        dB0_np = np.abs(np.asarray(dB0))
+        if float(np.max(dB0_np)) <= 1e-12 * scale:
+            raise ValueError(
+                "Second-order QI formulas require a non-constant B0(varphi) with simple "
+                "turning points (B0' vanishes identically)."
+            )
+        if float(np.min(dB0_np)) <= 1e-14 * scale:
+            raise ValueError(
+                "B0'(varphi) vanishes on a grid node: second-order QI formulas assume simple "
+                "turning points at varphi = 0 and pi/nfp."
+            )
+    eps = 1e-14
+    return jnp.where(jnp.abs(dB0) > eps, dB0, jnp.where(dB0 >= 0, eps, -eps))
+
+
+def _qi_second_order_numerator(solution: NearAxisSolution) -> tuple[SimpleNamespace, jax.Array]:
+    """Return prepared r2 terms and the numerator ``N(varphi) = B0 kappa X2c_qi``."""
+
+    if solution.qi is None:
+        raise ValueError("Second-order QI construction requires a Qic solution.")
+    e = _prepare_second_order(solution)
+    B0 = e.B0
+    dB0 = _qi_dB0_safe(B0, e.D)
+    d = solution.qi.d
+    alpha = solution.qi.alpha
+    c2a, s2a = jnp.cos(2 * alpha), jnp.sin(2 * alpha)
+    # B2c_qi = B0 * kappa * X2c_qi + B0 * (T2c cos 2a + T2s sin 2a)
+    # Setting B2c_qi = 0.25 * d/dvarphi (B0^2 d^2 / B0') gives exact discrete agreement with
+    # qi_second_order_diagnostics on any grid size.
+    B2c_qi_target = 0.25 * (e.D @ (B0**2 * d**2 / dB0))
+    numerator = B2c_qi_target - B0 * (e.T2c * c2a + e.T2s * s2a)
+    return e, numerator
+
+
+def _turning_point_values(
+    solution: NearAxisSolution, numerator: jax.Array
+) -> tuple[jax.Array, jax.Array]:
+    period = 2 * jnp.pi / solution.inputs.axis.nfp
+    phi0 = solution.geometry.samples.phi[0]
+    targets = jnp.stack((-phi0, 0.5 * period - phi0))
+    values = fourier_interpolate(numerator, targets, period=period)
+    return values, jnp.sum(values**2)
+
+
+def qi_turning_point_consistency(solution: NearAxisSolution) -> tuple[jax.Array, jax.Array]:
+    """Evaluate the second-order QI turning-point regularity condition at ``varphi = 0, pi/nfp``.
+
+    Assumes simple turning points at ``varphi = 0`` and ``varphi = pi / nfp``.
+    Returns ``(values, residual)`` where ``values`` has shape ``(2,)`` and
+    ``residual = sum(values**2)``. Vanishing values ensure ``X2c_qi = N / (B0 kappa)``
+    is nonsingular across the curvature zeros.
+    """
+
+    _, numerator = _qi_second_order_numerator(solution)
+    return _turning_point_values(solution, numerator)
+
+
+def evaluate_qi_X2(
+    solution: NearAxisSolution, *, X2s_qi: jax.Array | float = 0.0
+) -> tuple[jax.Array, jax.Array]:
+    """Analytically construct ``(X2c, X2s)`` satisfying the second-order QI ``B2c_qi`` condition.
+
+    Assumes a single well with simple turning points at ``varphi = 0`` and
+    ``varphi = pi / nfp``. Emits a ``UserWarning`` when evaluated concretely on a
+    first-order solution with a large turning-point residual. ``X2s_qi`` is the
+    free even shaping profile in the QI frame (scalar or grid array of length ``nphi``).
+    """
+
+    e, numerator = _qi_second_order_numerator(solution)
+    _, tp_residual = _turning_point_values(solution, numerator)
+    if not isinstance(tp_residual, jax.core.Tracer) and float(tp_residual) > 1e-4:
+        warnings.warn(
+            f"Large QI turning-point residual ({float(tp_residual):.3e}): analytical X2c "
+            "may be spiky near curvature zeros.",
+            UserWarning,
+            stacklevel=2,
+        )
+    denom = e.B0 * e.kappa
+    eps = 1e-14
+    safe_denom = jnp.where(jnp.abs(denom) > eps, denom, jnp.where(denom >= 0, eps, -eps))
+    X2c_qi = numerator / safe_denom
+    X2s_qi_arr = jnp.broadcast_to(jnp.asarray(X2s_qi, dtype=X2c_qi.dtype), X2c_qi.shape)
+    X2s, X2c = _untwist(X2s_qi_arr, X2c_qi, 2 * solution.qi.alpha)
+    return X2c, X2s
+
+
+def project_qi_X2_splines(
+    solution: NearAxisSolution,
+    *,
+    n_knots_c: int = 8,
+    n_knots_s: int = 9,
+    X2s_qi: jax.Array | float = 0.0,
+) -> tuple[jax.Array, jax.Array]:
+    """Project the analytical QI ``(X2c, X2s)`` profiles onto periodic degree-7 spline knots.
+
+    Uses a rank-safe weighted least-squares solve (``jnp.linalg.lstsq``) and
+    requires ``1 <= n_knots_c <= nphi`` and ``2 <= n_knots_s <= nphi``.
+    Returns ``(X2c_spline, X2s_spline)`` directly passable to :func:`nearax.Qic`.
+    """
+
+    if solution.qi is None:
+        raise ValueError("Second-order QI construction requires a Qic solution.")
+    n_samples = int(solution.geometry.varphi.size)
+    for name, val, lo in (("n_knots_c", n_knots_c, 1), ("n_knots_s", n_knots_s, 2)):
+        if not isinstance(val, int) or isinstance(val, bool) or not (lo <= val <= n_samples):
+            raise ValueError(f"{name} must be an integer in [{lo}, {n_samples}].")
+    X2c, X2s = evaluate_qi_X2(solution, X2s_qi=X2s_qi)
+    nfp = solution.inputs.axis.nfp
+    varphi = solution.geometry.varphi
+    knot_c = jnp.pi / nfp / (n_knots_c + 1)
+    knot_s = jnp.pi / nfp / (n_knots_s - 1)
+    basis_c = jax.jacfwd(lambda v: odd_periodic_spline(v, varphi / knot_c))(
+        jnp.zeros(n_knots_c, dtype=X2c.dtype)
+    )
+    basis_s = jax.jacfwd(lambda v: even_periodic_spline(v, varphi / knot_s))(
+        jnp.zeros(n_knots_s, dtype=X2s.dtype)
+    )
+    sqrt_w = jnp.sqrt(jnp.abs(solution.geometry.d_varphi_d_phi))
+    X2c_spline, *_ = jnp.linalg.lstsq(basis_c * sqrt_w[:, None], X2c * sqrt_w, rcond=None)
+    X2s_spline, *_ = jnp.linalg.lstsq(basis_s * sqrt_w[:, None], X2s * sqrt_w, rcond=None)
+    return X2c_spline, X2s_spline
 
 
 def _prepare_quasisymmetric(first_order: NearAxisSolution):

@@ -353,3 +353,72 @@ def test_qh_released_m1_well_against_vmec(tmp_path):
     derivative = (np.array(values[1]) - np.array(values[2])) / (2 * step)
     assert abs(derivative[1]) > 1e-3
     np.testing.assert_allclose(derivative[0], derivative[1], rtol=1e-4, atol=0)
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+@pytest.mark.skipif(not RUN_VMEX, reason="Set NEARAX_RUN_VMEX=1 for live VMEX tests.")
+def test_finite_beta_spline_qi_r3_improves_axis_field_over_r2():
+    """On a finite-beta full-spline QI equilibrium, r3 cancels the O(r^2) axis |B| shift."""
+
+    import vmex
+
+    kwargs = dict(
+        rc=(1.0, 0.0, -0.37537291, 0.0, 0.06404308, 0.0, -0.00572616),
+        zs=(0.0, 0.0, -0.25548563, 0.0, 0.05035951, 0.0, -0.00445664),
+        nfp=1,
+        B0_spline=(1.16, 1.113137, 1.0, 0.886863, 0.84),
+        d_over_curvature_spline=(0.594653, 0.5609, 0.580037, 0.580613, 0.579437),
+        omn_method="non-zone-fourier",
+        k_buffer=1,
+        inflection_modes=(6, 1),
+        X2c_spline=(
+            2.531864,
+            2.263564,
+            0.56826,
+            0.474783,
+            0.418554,
+            0.009073,
+            -0.083857,
+            -0.680857,
+            0.517059,
+            -1.455744,
+        ),
+        X2s_spline=(
+            0.226411,
+            -1.456218,
+            -1.540196,
+            -0.699002,
+            -0.65676,
+            -0.399643,
+            0.145003,
+            0.338669,
+            0.043716,
+            0.056297,
+            0.271318,
+        ),
+        p2=-2.5e5,
+        nphi=101,
+    )
+    errors = {}
+    for order in ("r2", "r3"):
+        sol = nax.Qic(**kwargs, order=order)
+        problem = nax.to_vmex_problem(
+            sol,
+            r=0.0125,
+            ntheta=36,
+            mpol=8,
+            ntor=32,
+            ns_array=(17, 33),
+            ftol=1e-16,
+            max_iterations=15000,
+            multigrid=True,
+            qs_surfaces=(),
+        )
+        res = vmex.solve_multigrid(problem.input, raise_on_max_iterations=True)
+        wout = vmex.wout_from_result(problem.input, res)
+        b0_vmex = np.array([float(vmex.axis_field(wout, float(p))) for p in np.asarray(sol.phi)])
+        errors[order] = float(np.max(np.abs(b0_vmex - np.asarray(sol.qi.B0))))
+        assert abs(-float(wout.iotaf[0]) - float(sol.iota)) < 1e-3
+    assert errors["r3"] < 1e-4
+    assert errors["r2"] / errors["r3"] > 100.0

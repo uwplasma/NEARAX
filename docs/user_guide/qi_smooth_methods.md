@@ -152,3 +152,60 @@ grad_iota = jax.grad(
 )(jnp.array([0.48, 0.52, 0.50, 0.54]))
 # [-0.28385, -0.21448, -0.15992, -0.22822]
 ```
+
+
+## Spline profiles and second-order QI diagnostics
+
+`Qic` accepts periodic degree-7 B-splines on uniform half-period knots in Boozer angle
+$\varphi$ for stellarator-symmetric profile inputs {cite}`plunk2019direct,camachomata2022direct,rodriguez2025near`:
+
+- `B0_spline`: even periodic degree-7 spline on $[0, \pi/n_\mathrm{fp}]$ (at least two knot
+  values), mutually exclusive with `B0_vals`. The reference field `inputs.B0` equals its
+  exact period average.
+- `d_over_curvature_spline`: even periodic degree-7 spline on $[0, \pi/n_\mathrm{fp}]$ for
+  $d / \kappa$ (additive with `d_over_curvature` for backwards compatibility).
+- `X2c_spline`: odd periodic degree-7 spline vanishing at $0$ and $\pi/n_\mathrm{fp}$,
+  given at interior knots $k\pi / (n_\mathrm{fp}(m + 1))$ for $k = 1, \dots, m$,
+  mutually exclusive with `X2c_vals`.
+- `X2s_spline`: even periodic degree-7 spline on $[0, \pi/n_\mathrm{fp}]$ (at least two
+  knot values), mutually exclusive with `X2s_vals`.
+
+The differentiable helpers `even_periodic_spline` and `odd_periodic_spline` reduce
+coordinates modulo the full period and accept scalar, 1D, or N-D inputs.
+
+### Second-order QI condition and turning-point regularity
+
+For a stellarator-symmetric first-order QI field with a single magnetic well and simple
+turning points at $\varphi = 0$ and $\varphi = \pi / n_\mathrm{fp}$, equal bounce
+distance across field lines at $O(r^2)$ requires the QI-frame cosine harmonic
+$B_{2c}^{\mathrm{QI}} = B_{2c}\cos 2\alpha + B_{2s}\sin 2\alpha$ to satisfy
+{cite:t}`rodriguez2025near`
+
+$$
+B_{2c}^{\mathrm{QI}}(\varphi) = \frac{1}{4}\frac{d}{d\varphi}\!\left(\frac{B_0^2 d^2}{B_0'}\right).
+$$
+
+Writing $B_{2c}^{\mathrm{QI}} = B_0 \kappa X_{2c}^{\mathrm{QI}} + B_0(T_{2c}\cos 2\alpha + T_{2s}\sin 2\alpha)$
+gives $X_{2c}^{\mathrm{QI}} = N / (B_0 \kappa)$, where
+
+$$
+N(\varphi) = \frac{1}{4} B_0^2 \frac{d}{d\varphi}\!\left(\frac{d^2}{B_0'}\right) + B_0\!\left(\frac{1}{2} d^2 - T_{2c}\cos 2\alpha - T_{2s}\sin 2\alpha\right).
+$$
+
+For $X_{2c}^{\mathrm{QI}}$ to remain nonsingular across the curvature zeros at the
+turning points, the regularity condition $N(0) = N(\pi/n_\mathrm{fp}) = 0$ must hold
+{cite}`rodriguez2025near`. NEARAX exposes four helpers for this workflow:
+
+- `qi_turning_point_consistency(solution)` returns `(values, residual)` evaluating
+  $N(0), N(\pi/n_\mathrm{fp})$ and their squared norm.
+- `evaluate_qi_X2(solution, X2s_qi=0.0)` constructs $(X_{2c}, X_{2s})$ satisfying the
+  $B_{2c}^{\mathrm{QI}}$ target and warns when the turning-point residual is large.
+- `project_qi_X2_splines(solution, n_knots_c=8, n_knots_s=9, X2s_qi=0.0)` projects
+  $(X_{2c}, X_{2s})$ onto periodic degree-7 spline knots via weighted least squares.
+- `qi_second_order_diagnostics(solution)` returns a `QiSecondOrderDiagnostics` dataclass
+  containing the second-order QI omnigenity measures (`B2c_qi_deviation`,
+  `B2c_qi_deviation_max`, `turning_point_residual`) together with stellarator-symmetry and
+  spectral-resolution checks (`B20_even_symmetry_error`, `B2s_qi_odd_symmetry_error`).
+
+See `examples/18_second_order_qi_splines.py` and `examples/19_finite_beta_qi_r2_r3.py`
+(paired with `.toml` CLI decks) for vacuum and finite-beta `r2`/`r3` workflows.

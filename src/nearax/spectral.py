@@ -1,9 +1,11 @@
 """Spectral operations on uniform periodic grids."""
 
+from math import comb
 from typing import Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 ArrayLike = Any
 
@@ -118,3 +120,66 @@ def _untwist(s: jax.Array, c: jax.Array, phase: jax.Array) -> tuple[jax.Array, j
     """Rotate a sine/cosine pair by the harmonic's signed helical phase."""
     sine, cosine = jnp.sin(phase), jnp.cos(phase)
     return s * cosine + c * sine, -s * sine + c * cosine
+
+
+def _cardinal_b7(distance: jax.Array) -> jax.Array:
+    """Centered cardinal B-spline of degree seven supported on ``[-4, 4]``."""
+
+    reach = 4 - jnp.abs(distance)
+    return sum((-1) ** j * comb(8, j) * jnp.clip(reach - j, 0) ** 7 for j in range(4))
+
+
+def even_periodic_spline(values: ArrayLike, x: ArrayLike) -> jax.Array:
+    """Even periodic degree-7 B-spline through ``values`` at ``x = 0, 1, ..., n - 1``.
+
+    The half-period is ``n - 1`` and the full period is ``2 * (n - 1)``.
+    Accepts scalar, 1D, or arbitrary-shape ``x`` and reduces coordinates modulo
+    the full period before evaluation.
+    """
+
+    values = jnp.asarray(values, dtype=float)
+    if values.ndim != 1 or values.size < 2:
+        raise ValueError("even_periodic_spline requires a 1D array of at least two knot values.")
+    x_arr = jnp.asarray(x, dtype=values.dtype)
+    period = float(2 * (values.size - 1))
+    knots = np.arange(values.size, dtype=float)
+    images = period * np.arange(-4, 5, dtype=float)
+    centers = np.concatenate([knots[:, None] + images, images - knots[:, None]], axis=1)
+
+    def basis(points: ArrayLike) -> jax.Array:
+        pts = jnp.asarray(points, dtype=values.dtype)
+        return _cardinal_b7(pts[:, None, None] - centers).sum(-1)
+
+    coeffs = jnp.linalg.solve(basis(knots), values)
+    flat = jnp.mod(jnp.reshape(x_arr, (-1,)), period)
+    return jnp.reshape(basis(flat) @ coeffs, x_arr.shape)
+
+
+def odd_periodic_spline(values: ArrayLike, x: ArrayLike) -> jax.Array:
+    """Odd periodic degree-7 B-spline through ``values`` at ``x = 1, ..., m``.
+
+    Vanishes identically at ``x = 0`` and ``x = m + 1`` (half-period ``m + 1``,
+    full period ``2 * (m + 1)``). Accepts scalar, 1D, or arbitrary-shape ``x``
+    and reduces coordinates modulo the full period before evaluation.
+    """
+
+    values = jnp.asarray(values, dtype=float)
+    if values.ndim != 1 or values.size < 1:
+        raise ValueError("odd_periodic_spline requires a 1D array of at least one knot value.")
+    x_arr = jnp.asarray(x, dtype=values.dtype)
+    m = values.size
+    period = float(2 * (m + 1))
+    knots = np.arange(1, m + 1, dtype=float)
+    images = period * np.arange(-4, 5, dtype=float)
+    pos_centers = knots[:, None] + images
+    neg_centers = images - knots[:, None]
+
+    def basis(points: ArrayLike) -> jax.Array:
+        pts = jnp.asarray(points, dtype=values.dtype)
+        return _cardinal_b7(pts[:, None, None] - pos_centers).sum(-1) - _cardinal_b7(
+            pts[:, None, None] - neg_centers
+        ).sum(-1)
+
+    coeffs = jnp.linalg.solve(basis(knots), values)
+    flat = jnp.mod(jnp.reshape(x_arr, (-1,)), period)
+    return jnp.reshape(basis(flat) @ coeffs, x_arr.shape)

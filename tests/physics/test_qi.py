@@ -506,7 +506,7 @@ def test_vmec_input_of_a_quasi_isodynamic_field(tmp_path):
 def test_even_spline_smoothness_and_endpoint_matching():
     """Degree-7 even periodic spline interpolates knots, is even at endpoints, and is C^2 smooth."""
 
-    from nearax.first_order import _even_spline
+    from nearax.spectral import even_periodic_spline as _even_spline
 
     values = jnp.asarray([0.50, 0.54, 0.46, 0.58, 0.52])
     knots = jnp.arange(values.size, dtype=float)
