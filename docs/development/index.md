@@ -3,7 +3,7 @@
 ## Running the tests
 
 ```bash
-python -m pip install -e '.[dev,plot]'
+python -m pip install -e '.[dev]'
 export JAX_ENABLE_X64=1
 python -m pytest                       # everything that needs no optional runtime
 python -m pytest -m "not slow"         # skip the example scripts
@@ -63,7 +63,7 @@ residuals from the new output files.
 ## Documentation
 
 ```bash
-python -m pip install -e '.[docs,plot]'
+python -m pip install -e '.[docs]'
 JAX_ENABLE_X64=1 python docs/scripts/make_all.py     # figures + measurements.json (~3 min)
 python -m sphinx -W -b html docs docs/_build/html
 ```

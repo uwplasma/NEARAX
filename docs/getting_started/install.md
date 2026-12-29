@@ -8,10 +8,12 @@ along a later axis of a constant array can give wrong values. The test suite pas
 your own code can be affected, so prefer Python 3.11 or newer.
 
 ```bash
-python -m pip install "nearax @ git+https://github.com/uwplasma/NEARAX"          # core
-python -m pip install "nearax[plot] @ git+https://github.com/uwplasma/NEARAX"    # + Matplotlib helpers
-python -m pip install "nearax[vmex] @ git+https://github.com/uwplasma/NEARAX"    # + differentiable VMEX equilibria
+python -m pip install git+https://github.com/uwplasma/NEARAX.git
 ```
+
+This installs the solver, diagnostics, field-jet tools, VMEC export and Matplotlib
+plotting helpers. Install `vmex` separately (`python -m pip install vmex`) when using
+the differentiable VMEX equilibrium bridge.
 
 The package was called pyQSC_JAX. Uninstall that first (`python -m pip uninstall pyqsc-jax`),
 since both provide a `pyqsc_jax` folder. Until the release after the first NEARAX one,
@@ -24,7 +26,7 @@ From a clone, for development:
 ```bash
 git clone https://github.com/uwplasma/NEARAX.git
 cd NEARAX
-python -m pip install -e '.[dev,docs,plot]'
+python -m pip install -e '.[dev,docs]'
 ```
 
 The package depends on `jax` and on [SOLVAX](https://github.com/uwplasma/SOLVAX) for the

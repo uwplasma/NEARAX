@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-      - run: python -m pip install -e '.[dev,plot]'
+      - run: python -m pip install -e '.[dev]'
       - run: python -m pip install 'git+https://github.com/landreman/pyQSC.git'
       - run: >-
           python -c "from qsc import Qsc;
@@ -63,7 +63,7 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-      - run: python -m pip install -e '.[dev,plot]'
+      - run: python -m pip install -e '.[dev]'
       - run: python -m pip install -e ./essos-integration
       - run: python -m pip install -e .
       - if: matrix.branch == 'plasma-coil'
