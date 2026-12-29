@@ -525,10 +525,12 @@ _QI_REQUIREMENTS = (
 )
 
 
-@partial(jax.jit, static_argnames=("root_options",))
+@partial(jax.jit, static_argnames=("root_options", "diagnostics"))
 def _solve_qi(
-    inputs: QiInputs, *, root_options: RootSolveOptions
+    inputs: QiInputs, *, root_options: RootSolveOptions, diagnostics: bool = False
 ) -> tuple[NearAxisSolution, jax.Array]:
+    if diagnostics:
+        root_options = replace(root_options, exact_condition_number=True)
     geometry = _axis_geometry(inputs.axis, inputs.nphi, qi_field=inputs.field_strength)
     sigma, iota, report = solve_sigma(inputs, geometry, root_options=root_options)
     d_bar = _qi_field(inputs, geometry).d_bar
@@ -543,7 +545,16 @@ def _solve_qi(
     )
     # Multiplication, unlike jnp.where, carries NaN into forward and reverse derivatives.
     gate = jnp.where(jnp.all(passed), 1.0, jnp.nan)
-    return first_order_solution(inputs, geometry, sigma * gate, iota * gate, report), passed
+    solution = first_order_solution(inputs, geometry, sigma * gate, iota * gate, report)
+    if inputs.order >= 2:
+        from nearax.second_order import solve_second_order
+
+        solution = solve_second_order(solution, attach_diagnostics=diagnostics)
+    if inputs.order == 3:
+        from nearax.third_order import solve_third_order
+
+        solution = solve_third_order(solution)
+    return solution, passed
 
 
 def Qic(
@@ -563,13 +574,18 @@ def Qic(
     delta: ArrayLike | None = None,
     sigma0: ArrayLike = 0.0,
     I2: ArrayLike = 0.0,
+    p2: ArrayLike = 0.0,
+    X2c_vals: ArrayLike = (0.0,),
+    X2s_vals: ArrayLike = (0.0,),
+    order: int | str = "r1",
     sG: int = 1,
     spsi: int = 1,
     nphi: int = 151,
     inflection_modes: tuple[int, int] = (2, 1),
+    diagnostics: bool = False,
     root_options: RootSolveOptions = DEFAULT_ROOT_OPTIONS,
 ) -> NearAxisSolution:
-    """Solve a first-order stellarator-symmetric quasi-isodynamic configuration.
+    """Solve a stellarator-symmetric quasi-isodynamic configuration (``r1``, ``r2``, or ``r3``).
 
     ``B0 = sum B0_vals[m] cos(m nfp varphi)`` [T] is the on-axis field, with its maximum at
     ``varphi = 0``. The first-order amplitude ``d`` [1/m] is the sum of
@@ -596,17 +612,33 @@ def Qic(
     - ``"fourier"``: ``sum label_svals[m] sin(m nfp y)``, with required ``label_svals`` (only used
       for this method); omnigenity is the label ``y``.
 
+    For ``order="r2"`` (or ``2``) and ``order="r3"`` (or ``3``), the second-order system is
+    solved with quadratic pressure ``p2`` [Pa/m^2] and prescribed normal shaping [1/m]:
+
+    - ``X2c = sum X2c_vals[m] sin(m nfp varphi)`` (odd in ``varphi``; entry 0 has no effect);
+    - ``X2s = sum X2s_vals[m] cos(m nfp varphi)`` (even in ``varphi``; a scalar is constant).
+
+    At ``order="r1"`` (default), ``p2``, ``X2c_vals``, and ``X2s_vals`` have no effect. At
+    ``order >= 2``, ``beta_1_report`` records the ``(beta_1c, beta_1s)`` solve; ``order="r3"``
+    adds the generalized varying-``B0`` flux-surface consistency correction. Setting
+    ``diagnostics=True`` precomputes and attaches ``field_jet``, ``singularity``, and exact
+    linear-system condition numbers. ``mercier_diagnostics``, ``optimize_B2c``, and
+    ``plasma_current_source`` (and its on-axis plasma field/gradient/Hessian wrappers) currently
+    support quasisymmetric solutions only.
+
     The radial cosine modes ``inflection_modes = (even, odd)`` are overwritten so that the
     curvature vanishes at ``phi = 0`` and ``pi/nfp``. ``nphi`` must be odd. Arrays,
-    ``k_second_order_SS``, ``delta``, ``sigma0`` and ``I2`` are differentiable. An invalid
-    configuration or a failed solve raises ``ValueError``; under a JAX transformation ``iota``,
-    ``sigma`` and their derivatives are NaN.
+    ``k_second_order_SS``, ``delta``, ``sigma0``, ``I2``, and ``p2`` are differentiable. An
+    invalid configuration or a failed first-order solve raises ``ValueError`` (check
+    ``linear_report.converged`` at ``order="r2"`` and ``"r3"``); under a JAX transformation
+    ``iota``, ``sigma`` and their derivatives are NaN.
     """
 
     if omn_method == "fourier" and label_svals is None:
         raise ValueError("label_svals is required when omn_method='fourier'.")
     if omn_method in QI_LABELS and omn_method != "fourier" and label_svals is not None:
         raise ValueError("label_svals is only used when omn_method='fourier'.")
+    canonical_order = _normalize_order(order)
     arrays = {
         name: jnp.asarray(value, dtype=float)
         for name, value in dict(
@@ -619,16 +651,20 @@ def Qic(
             delta=0.2 * jnp.pi / nfp if delta is None else delta,
             sigma0=sigma0,
             I2=I2,
+            p2=p2,
+            X2c_vals=X2c_vals,
+            X2s_vals=X2s_vals,
         ).items()
     }
-    for name in ("d_svals", "label_svals"):
+    for name in ("d_svals", "label_svals", "X2c_vals"):
         if arrays[name].ndim != 1:
             raise ValueError(f"{name} must be a one-dimensional array of sine modes.")
-    for name in ("k_second_order_SS", "delta", "sigma0", "I2"):
+    for name in ("k_second_order_SS", "delta", "sigma0", "I2", "p2"):
         if arrays[name].ndim != 0:
             raise ValueError(f"{name} must be a scalar.")
-    if arrays["d_over_curvature"].ndim > 1 or arrays["d_over_curvature"].shape == (0,):
-        raise ValueError("d_over_curvature must be a scalar or an array of cosine modes.")
+    for name in ("d_over_curvature", "X2s_vals"):
+        if arrays[name].ndim > 1 or arrays[name].shape == (0,):
+            raise ValueError(f"{name} must be a scalar or an array of cosine modes.")
     if arrays["d_over_curvature_spline"].ndim != 1 or arrays["d_over_curvature_spline"].size == 1:
         raise ValueError("d_over_curvature_spline must hold at least two values.")
     inputs = QiInputs(
@@ -639,11 +675,12 @@ def Qic(
         omn_method=omn_method,
         k_buffer=k_buffer,
         p_buffer=p_buffer,
+        order=canonical_order,
         nphi=nphi,
         sG=sG,
         spsi=spsi,
     )
-    solution, passed = _solve_qi(inputs, root_options=root_options)
+    solution, passed = _solve_qi(inputs, root_options=root_options, diagnostics=bool(diagnostics))
     if not isinstance(solution.iota, jax.core.Tracer):
         for requirement, satisfied in zip(_QI_REQUIREMENTS, passed.tolist(), strict=True):
             if not satisfied:

@@ -609,6 +609,8 @@ def to_vmec(
     lasym = _is_asymmetric(boundary, solution, tolerance=coefficient_tolerance)
     inputs = solution.inputs
     axis = inputs.axis
+    if not lasym:
+        _warn_if_dropped_asymmetry(boundary, nfp=axis.nfp, radius=radius)
     boundary, coefficient_lines = _written_boundary(
         boundary, lasym=lasym, tolerance=coefficient_tolerance, nfp=axis.nfp
     )
@@ -816,14 +818,45 @@ def _validated_radial_controls(
     return ns, tolerances, (int(max_iterations),) * len(ns)
 
 
+_VMEX_ASYMMETRY_TOLERANCE = 1.0e-13
+_DROPPED_ASYMMETRY_RELATIVE_LIMIT = 1.0e-6
+
+
+def _warn_if_dropped_asymmetry(
+    boundary: VmecBoundary, *, nfp: int, radius: float, stacklevel: int = 3
+) -> None:
+    """Warn on concrete exports when symmetric projection drops surface > 1e-6 * r."""
+
+    zeros = jnp.zeros_like(boundary.RBC)
+    grid = dict(
+        ntheta=boundary.ntheta,
+        nphi=boundary.R.shape[1],
+        nfp=nfp,
+        mpol=boundary.mpol,
+        ntor=boundary.ntor,
+    )
+    dropped_R = _reconstruct_surface(zeros, boundary.RBS, **grid)
+    dropped_Z = _reconstruct_surface(boundary.ZBC, zeros, **grid)
+    dropped = jnp.maximum(jnp.max(jnp.abs(dropped_R)), jnp.max(jnp.abs(dropped_Z)))
+    if _concrete_bool(dropped > _DROPPED_ASYMMETRY_RELATIVE_LIMIT * radius) is True:
+        amplitude = float(dropped)
+        warnings.warn(
+            "Dropped asymmetric boundary harmonics (RBS/ZBC) under lasym=False have maximum "
+            f"surface amplitude {amplitude:.3e} m ({amplitude / radius:.2e} * r > "
+            f"{_DROPPED_ASYMMETRY_RELATIVE_LIMIT:.0e} * r); increase nphi to better resolve "
+            "the boundary.",
+            stacklevel=stacklevel,
+        )
+
+
 def _boundary_is_asymmetric(
     boundary: VmecBoundary, solution: NearAxisSolution, tolerance: float
 ) -> jax.Array:
     """Traceable LASYM rule shared by VMEC/VMEX export and parameter remapping.
 
     Returns ``False`` whenever the axis and second-order inputs are stellarator
-    symmetric, so FFT round-off in ``RBS``/``ZBC`` never switches on ``LASYM``.
-    Otherwise compares ``max(|RBS|, |ZBC|)`` against ``tolerance``.
+    symmetric, so FFT round-off or shifted-grid aliasing in ``RBS``/``ZBC`` never
+    switches on ``LASYM``. Otherwise compares ``max(|RBS|, |ZBC|)`` against ``tolerance``.
     """
 
     inputs = solution.inputs
@@ -841,9 +874,6 @@ def _is_asymmetric(boundary: VmecBoundary, solution: NearAxisSolution, tolerance
     """Concrete LASYM predicate for writing VMEC/VMEX inputs."""
 
     return bool(_boundary_is_asymmetric(boundary, solution, tolerance))
-
-
-_VMEX_ASYMMETRY_TOLERANCE = 1.0e-13
 
 
 def _concrete_bool(flag: jax.Array) -> bool | None:
@@ -871,8 +901,15 @@ def _parameters_from_boundary(
     *,
     valid: jax.Array,
 ) -> Any:
+    symmetric = not bool(problem.input.lasym)
     coefficients = {
-        name.lower(): jnp.where(valid, getattr(boundary, name), jnp.nan)
+        name.lower(): jnp.where(
+            valid,
+            jnp.zeros_like(getattr(boundary, name))
+            if symmetric and name in ("RBS", "ZBC")
+            else getattr(boundary, name),
+            jnp.nan,
+        )
         for name in ("RBC", "RBS", "ZBC", "ZBS")
     }
     pressure_axis, phiedge, curtor = _near_axis_profiles(
@@ -1025,6 +1062,25 @@ def to_vmex_problem(
 
     inputs = solution.inputs
     axis = inputs.axis
+    if not lasym:
+        _warn_if_dropped_asymmetry(boundary, nfp=axis.nfp, radius=radius)
+        zeros = jnp.zeros_like(boundary.RBC)
+        grid = dict(
+            ntheta=boundary.ntheta,
+            nphi=boundary.R.shape[1],
+            nfp=axis.nfp,
+            mpol=boundary.mpol,
+            ntor=boundary.ntor,
+        )
+        fit_R = _reconstruct_surface(boundary.RBC, zeros, **grid)
+        fit_Z = _reconstruct_surface(zeros, boundary.ZBS, **grid)
+        boundary = dataclasses.replace(
+            boundary,
+            RBS=zeros,
+            ZBC=zeros,
+            maximum_R_reconstruction_error=jnp.max(jnp.abs(boundary.R - fit_R)),
+            maximum_Z_reconstruction_error=jnp.max(jnp.abs(boundary.Z - fit_Z)),
+        )
     rbc, rbs, zbc, zbs = (
         np.asarray(jax.device_get(value))
         for value in (boundary.RBC, boundary.RBS, boundary.ZBC, boundary.ZBS)

@@ -144,6 +144,10 @@ def plasma_current_source(
 ) -> PlasmaCurrentSource:
     """Construct the exact positive-volume weighted source through ``O(r²)``."""
 
+    if solution.qi is not None:
+        raise NotImplementedError(
+            "Plasma-current field is implemented for quasisymmetric solutions only."
+        )
     if solution.second_order is None:
         raise ValueError("The plasma current source requires a second-order solution.")
     radius = _positive_scalar(formal_radius, name="formal_radius")
@@ -303,6 +307,10 @@ def regularized_axis_integral(solution: NearAxisSolution) -> jax.Array:
     :func:`arclength_boozer_angle`.
     """
 
+    if solution.qi is not None:
+        raise NotImplementedError(
+            "Plasma-current field is implemented for quasisymmetric solutions only."
+        )
     source_varphi, source_position, source_tangent, weights = _full_torus_axis_samples(solution)
     nphi = solution.inputs.nphi
     geometry = solution.geometry
@@ -556,6 +564,10 @@ def zero_current_gradient(
     field, whose derivative along the axis is the tangential row.
     """
 
+    if solution.qi is not None:
+        raise NotImplementedError(
+            "Plasma-current field is implemented for quasisymmetric solutions only."
+        )
     if solution.second_order is None:
         raise ValueError("The zero-current gradient requires a second-order solution.")
     _reject_asymmetric_zero_current(solution.lasym)

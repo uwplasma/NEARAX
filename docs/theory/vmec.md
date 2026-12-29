@@ -119,6 +119,13 @@ is too low for the non-zone label. For one field period at $r = 0.02$ m:
 Use `ntor` of at least 60 for the non-zone label, with `ntor_max` raised to match and
 $n_\phi\ge 2n_\mathrm{tor}+1$, and check `maximum_R_reconstruction_error`.
 
+For both quasisymmetric (`Qsc`) and quasi-isodynamic (`Qic`) finite-radius boundaries,
+`order="r3"` adds the $O(r^3)$ flux-constraint correction ({doc}`third_order`); the on-axis
+field of the fixed-boundary equilibrium then differs from $B_0$ by $O(r^4)$ instead of
+$O(r^2)$. Observing fourth-order scaling in practice requires a smooth, well-resolved boundary
+and converged equilibrium solver (as verified on smooth vacuum examples), and is not guaranteed
+at coarse resolution or for non-smooth labels.
+
 ## Scope
 
 The export is a fixed-boundary input at a chosen radius. The on-axis $\iota$ of the

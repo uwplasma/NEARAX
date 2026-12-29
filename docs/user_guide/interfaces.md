@@ -9,6 +9,8 @@ export = nax.to_vmec(solution, "input.qa", r=0.005, mpol=12, ntor=14,
 export.boundary.maximum_R_reconstruction_error
 ```
 
+Use `order="r3"` on `Qsc` or `Qic` when constructing finite-radius boundaries so the
+$O(r^3)$ flux-surface consistency correction is included ({doc}`../theory/third_order`).
 `to_vmec` writes a fixed-boundary `&INDATA` file and returns a
 {class}`~nearax.VmecExport` with the path, the {class}`~nearax.VmecBoundary`, the
 profile values and `lasym`. The returned Fourier coefficients and reconstruction

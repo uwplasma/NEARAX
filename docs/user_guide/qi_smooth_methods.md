@@ -2,7 +2,7 @@
 
 ## 1. Why buffer zones are non-smooth
 
-In a first-order quasi-isodynamic (QI) near-axis expansion, the magnetic field strength is
+In a quasi-isodynamic (QI) near-axis expansion (`order="r1"`, `"r2"`, or `"r3"`), the first-order magnetic field strength is
 
 $$
 B(r, \vartheta, \varphi) = B_0(\varphi)\Big[1 + r\,d(\varphi)\cos\big(\vartheta - \alpha(\varphi)\big)\Big],
@@ -88,7 +88,7 @@ With $x = n_\mathrm{fp}\,y / \pi \in [-1, 1]$ and $y = \varphi - \pi/n_\mathrm{f
 
 Run `python examples/17_qi_smoothness_comparison.py` (optionally with `--plot`) to compare six configurations on the one-period QI axis of {cite:t}`jorge2022single` at `nphi = 301`. The comparison covers five `omn_method` label modes (`"buffer"`, `"non-zone"`, `"non-zone-smoother"`, `"non-zone-fourier"`, `"simple-fourier"`) plus a degree-7 `d_over_curvature_spline` amplitude variant ({doc}`../examples/17_qi_smoothness_comparison`).
 
-- Smooth global Fourier labels (`"simple-fourier"`, `"fourier"`) remove derivative jumps in $a(\varphi)$. In exchange, they allow a small departure from exact omnigenity across the period rather than confining it to a buffer of width $\delta$.
+- Smooth global Fourier labels (`"simple-fourier"`, `"fourier"`) remove derivative jumps in $a(\varphi)$. In exchange, they allow a nonzero departure from exact omnigenity across the period rather than confining it to a buffer of width $\delta$.
 - The axis shape also limits convergence. At `nphi = 301` in `float64` (`JAX_ENABLE_X64=1`), the six cases give a $\sigma$ tail of $3.2\times 10^{-6}$ to $4.1\times 10^{-6}$ and a `grad_B_axis` trace error of $4.8\times 10^{-3}$ to $6.3\times 10^{-3}$. The tail is the RMS of the upper half of the cylindrical-$\phi$ `rfft(sigma)` spectrum over its peak.
 
 ## 3. First-order amplitude parameterizations (`d`)

@@ -59,7 +59,17 @@ resolution: for section 5.1 they are {{ ls51_r3_flux_residual_61 }} and
 {{ ls51_r3_consistency_61 }} at $n_\phi = 61$ and {{ ls51_r3_flux_residual_121 }} and
 {{ ls51_r3_consistency_121 }} at $n_\phi = 121$.
 
+For quasi-isodynamic solutions (`Qic(..., order="r3")`), $B_0(\varphi)$ varies along the
+axis and $X_{1s}(\varphi)$ is nonzero, so $X_{3s1} = X_{1s}\,C$ is also nonzero. Rather than
+dividing by $X_{1c}^2 Y_{1s}^2$ (which vanishes where $\alpha(\varphi)$ rotates $X_{1c}$ or
+$Y_{1s}$ through zero), `third_order._flux_constraint_general` solves the division-free parent
+$O(r^3)$ Jacobian equation $\langle\mathcal{J}_2(C)\rangle_\vartheta = \langle(G+\iota I)/B^2\rangle_{\vartheta,O(r^2)}$
+directly, and the cross-check expressions $Q$ and $B^{(2)}_{0,\mathrm{cancel}}$ include
+varying $B_0(\varphi)$, $X_{1s}$, $\langle B_0^{-2}\rangle_\varphi$, and the finite-pressure
+$\beta_0 B_0'/B_0$ term. Both `flux_constraint_residual` and `consistency_error` reduce to the
+quasisymmetric formulas above when $B_0' = 0$ and $X_{1s} = 0$.
+
 The coefficients are rotated to the untwisted frame with the first-harmonic angle
-$-Nn_\mathrm{fp}\varphi$. This matters for QH axes: a coefficient that vanishes in the
-winding Frenet frame can acquire a sine component after untwisting. The VMEC boundary
-includes these terms times $r^3$.
+$-Nn_\mathrm{fp}\varphi$. This matters for QH and QI axes: coefficients acquire rotated sine
+and cosine components after untwisting. Both `to_vmec` and `to_vmex_problem` include these
+terms times $r^3$.

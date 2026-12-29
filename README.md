@@ -6,7 +6,7 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-NEARAX constructs quasisymmetric and quasi-isodynamic stellarator equilibria near the magnetic axis in JAX. Solutions are immutable JAX pytrees. NEARAX uses [SOLVAX](https://github.com/uwplasma/SOLVAX) for implicit differentiation of the first-order solve and, for second-order QS, the dense linear system.
+NEARAX constructs quasisymmetric and quasi-isodynamic stellarator equilibria near the magnetic axis in JAX. Solutions are immutable JAX pytrees. NEARAX uses [SOLVAX](https://github.com/uwplasma/SOLVAX) for implicit differentiation of the first-order solve and second-order dense linear systems.
 
 ![Quasi-axisymmetric, quasi-helical, and quasi-isodynamic near-axis stellarator surfaces colored by magnetic field strength](docs/_static/figures/overview.webp)
 
@@ -19,7 +19,7 @@ Near-axis flux surfaces colored by magnetic field strength $|B|$: toroidal conto
 | First-order QS | Periodic $\sigma$ Riccati solve for $\iota$, elliptical cross-sections, elongation, $\nabla\mathbf{B}$, and $L_{\nabla B}$ |
 | Second-order QS | Finite-$p_2$, finite-$I_2$ system for $X_{20}$, $Y_{20}$, second harmonics, $B_{20}$, and $G_2$ |
 | Third-order QS | pyQSC-compatible $O(r^3)$ flux-constraint boundary correction (`order="r3"`) |
-| Smooth first-order QI | `Qic` with signed Frenet frames, iterative Boozer $\varphi$, and smooth field-line labels |
+| Smooth QI (`r1`, `r2`, `r3`) | `Qic` with signed Frenet frames, iterative Boozer $\varphi$, smooth field-line labels, finite $p_2$/$I_2$, and $O(r^3)$ flux consistency |
 | Diagnostics and jets | On-axis field, gradient, and Hessian (`total_field_jet`), singular radius $r_{\mathrm{sing}}$, Mercier terms, exact `optimize_B2c` |
 | Plasma-coil separation | Matched free-space plasma field, gradient, and Hessian subtracted to give vacuum coil targets |
 | Differentiation | Compiled `jax.jit` solves, `jax.vmap` batching, and SOLVAX implicit JVPs and VJPs with NaN guards |
@@ -114,7 +114,7 @@ print(f"optimal B2c = {float(opt.B2c_optimal):.5f}, B20 variation = {float(opt.s
 
 ### Smooth quasi-isodynamic fields
 
-`Qic` constructs first-order quasi-isodynamic fields around axes with vanishing curvature at the field-strength extrema, using signed Frenet frames and smooth field-line label maps (see the [smooth QI guide](https://nearax.readthedocs.io/en/latest/user_guide/qi_smooth_methods.html) for label modes and spline options):
+`Qic` constructs quasi-isodynamic fields (`order="r1"`, `"r2"`, or `"r3"`) around axes with vanishing curvature at the field-strength extrema, using signed Frenet frames and smooth field-line label maps (see the [smooth QI guide](https://nearax.readthedocs.io/en/latest/user_guide/qi_smooth_methods.html) for label modes and spline options):
 
 ```python
 qi = nax.Qic(
@@ -148,11 +148,12 @@ On section 5.1 at $n_\phi = 61$ versus 361, $\iota$ agrees to $1.2 \times 10^{-1
 
 ### VMEC and differentiable VMEX export
 
-`vmec_boundary` returns a jittable, differentiable Fourier boundary on uniform cylindrical angles, `to_vmec` writes standard fixed-boundary `&INDATA` files, and `to_vmex_problem` builds an in-memory [VMEX](https://github.com/uwplasma/VMEX) problem for end-to-end optimization:
+`vmec_boundary` returns a jittable, differentiable Fourier boundary on uniform cylindrical angles, `to_vmec` writes standard fixed-boundary `&INDATA` files, and `to_vmex_problem` builds an in-memory [VMEX](https://github.com/uwplasma/VMEX) problem for end-to-end optimization (use `order="r3"` for $O(r^3)$ flux-surface consistency at finite radius):
 
 ```python
-export = nax.to_vmec(solution, "input.qa", r=0.05, mpol=8, ntor=10)
-problem = nax.to_vmex_problem(solution, r=0.02, mpol=6, ntor=6, ns_array=(15, 31))
+solution_r3 = nax.Qsc.from_paper("r2 section 5.1", order="r3", nphi=61)
+export = nax.to_vmec(solution_r3, "input.qa", r=0.05, mpol=8, ntor=10)
+problem = nax.to_vmex_problem(solution_r3, r=0.02, mpol=6, ntor=6, ns_array=(15, 31))
 ```
 
 ### Differentiation and performance

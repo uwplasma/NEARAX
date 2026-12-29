@@ -58,12 +58,17 @@ def test_readme_python_and_cli_snippets_match_quoted_outputs(tmp_path: Path, mon
         exec(compile(py_blocks[2], "README.md#qi", "exec"), namespace)
     assert buf.getvalue().strip().splitlines() == expected_qi
 
-    # 4. VMEC export line (run inside tmp_path without touching repo root)
-    export_lines = [line for line in py_blocks[3].splitlines() if "to_vmec(" in line]
-    assert len(export_lines) == 1
-    export_stmt = export_lines[0].replace('"input.qa"', repr(str(tmp_path / "input.qa")))
-    exec(compile(export_stmt, "README.md#to_vmec", "exec"), namespace)
-    assert (tmp_path / "input.qa").is_file()
+    # 4. VMEC export block (run inside tmp_path without touching repo root or requiring vmex)
+    export_lines = [
+        line.replace('"input.qa"', repr(str(tmp_path / "input.qa")))
+        for line in py_blocks[3].splitlines()
+        if "to_vmex_problem(" not in line
+    ]
+    assert any("to_vmec(" in line for line in export_lines)
+    exec(compile("\n".join(export_lines), "README.md#to_vmec", "exec"), namespace)
+    vmec_file = tmp_path / "input.qa"
+    assert vmec_file.is_file()
+    assert "order = r3" in vmec_file.read_text(encoding="utf-8")
 
     # 5. CLI case.toml block
     case_path = tmp_path / "case.toml"

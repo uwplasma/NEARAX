@@ -36,10 +36,10 @@ raises `ValueError`/`TypeError` for bad shapes, signs or orders.
 
 ## Quasi-isodynamic inputs (`Qic`)
 
-{func}`nearax.Qic` constructs stellarator-symmetric first-order quasi-isodynamic fields
-with varying $B_0(\varphi)$ and returns a {class}`~nearax.NearAxisSolution` whose `inputs`
-is a {class}`~nearax.QiInputs` and whose `qi` field holds a {class}`~nearax.QiFirstOrder`
-(`B0`, `d`, `d_bar`, `alpha`, `window`).
+{func}`nearax.Qic` constructs stellarator-symmetric quasi-isodynamic fields at `order="r1"`,
+`"r2"`, or `"r3"` with varying $B_0(\varphi)$ and returns a {class}`~nearax.NearAxisSolution`
+whose `inputs` is a {class}`~nearax.QiInputs` and whose `qi` field holds a
+{class}`~nearax.QiFirstOrder` (`B0`, `d`, `d_bar`, `alpha`, `window`).
 
 | argument | default | meaning |
 | --- | --- | --- |
@@ -56,9 +56,14 @@ is a {class}`~nearax.QiInputs` and whose `qi` field holds a {class}`~nearax.QiFi
 | `delta` | `None` (`0.2 * pi / nfp`) | buffer width in Boozer angle (for `omn_method="buffer"`) |
 | `sigma0` | `0.0` | $\sigma(0)$ |
 | `I2` | `0.0` | current coefficient [T/m] |
+| `p2` | `0.0` | quadratic pressure coefficient [Pa/m²] (used for `order >= 2`) |
+| `X2c_vals` | `(0.0,)` | sine harmonics of odd $X_{2c}(\varphi)$ [1/m]; entry 0 is unused (`order >= 2`) |
+| `X2s_vals` | `(0.0,)` | scalar or cosine harmonics of even $X_{2s}(\varphi)$ [1/m] (`order >= 2`) |
+| `order` | `"r1"` | `1`/`"r1"`, `2`/`"r2"`, or `3`/`"r3"` |
 | `sG`, `spsi` | `1`, `1` | signs of $G_0$ and of the toroidal flux |
 | `nphi` | `151` | grid points per field period (odd) |
 | `inflection_modes` | `(2, 1)` | even/odd axis modes enforcing zero curvature at extrema |
+| `diagnostics` | `False` | precompute and attach `field_jet`, `singularity`, and exact condition numbers |
 | `root_options` | defaults | {class}`~nearax.RootSolveOptions` |
 
 ## The solution object
@@ -70,8 +75,8 @@ returned from `jax.jit` and batched with `jax.vmap`. To change an input, solve a
 |---|---|
 | inputs and geometry | `inputs` ({class}`~nearax.NearAxisInputs`), `geometry` (Frenet frame, `curvature`, `torsion`, `varphi`, `d_d_varphi`, `abs_G0_over_B0`, `diagnostics`), shortcuts `axis`, `phi`, `varphi`, `R0`, `Z0`, `curvature`, `torsion`, `axis_length` |
 | first order | `root_report`, `sigma`, `iota`, `iotaN`, `helicity`, `G0`, `X1s`, `X1c`, `Y1s`, `Y1c` and `*_untwisted`, `elongation`, `mean_elongation`, `B_axis`, `grad_B_axis` (and `*_cylindrical`), `L_grad_B` |
-| second order | `second_order` ({class}`~nearax.SecondOrderData`): `linear_report`, `X20` ... `Z2c`, `beta_1s`, `G2`, `B20`, `B20_mean`, `B20_anomaly`, `B20_residual`, `B20_variation`, derivatives and untwisted forms |
-| third order | `third_order` ({class}`~nearax.ThirdOrderData`): `X3c1`, `Y3s1`, `Y3c1`, ..., `flux_constraint_residual`, `consistency_error` |
+| second order | `second_order` ({class}`~nearax.SecondOrderData`): `linear_report`, `beta_1_report` (QI), `X20` ... `Z2c`, `beta_0`, `beta_1c`, `beta_1s`, `G2`, `B20`, `B2c`, `B2s`, `B20_mean`, `B20_anomaly`, `B20_residual`, `B20_variation`, derivatives and untwisted forms |
+| third order | `third_order` ({class}`~nearax.ThirdOrderData`): `X3s1`, `X3c1`, `Y3s1`, `Y3c1`, ..., `flux_constraint_residual`, `consistency_error` |
 | diagnostics | `r_singularity` (and `*_vs_varphi`), `grad_grad_B_axis`, `L_grad_grad_B`, `DMerc_times_r2`, `DWell_times_r2`, `DGeod_times_r2`, `d2_volume_d_psi2` |
 
 Second- and third-order coefficients can be read directly from the solution

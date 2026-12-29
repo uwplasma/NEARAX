@@ -133,10 +133,10 @@ def surface_field_strength(
     first = solution.X1c * jnp.cos(helical) + solution.X1s * jnp.sin(helical)
     field_strength = solution.B0 * (1 + radius * solution.curvature * first)
     if solution.second_order is not None:
+        B2c = solution.B2c[None, :] if jnp.ndim(solution.B2c) == 1 else solution.B2c
+        B2s = solution.B2s[None, :] if jnp.ndim(solution.B2s) == 1 else solution.B2s
         field_strength = field_strength + radius**2 * (
-            solution.B20[None, :]
-            + inputs.B2c * jnp.cos(2 * helical)
-            + inputs.B2s * jnp.sin(2 * helical)
+            solution.B20[None, :] + B2c * jnp.cos(2 * helical) + B2s * jnp.sin(2 * helical)
         )
     return _close_toroidally(jnp.tile(field_strength, (1, inputs.axis.nfp)))
 

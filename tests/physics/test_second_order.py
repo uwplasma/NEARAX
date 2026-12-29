@@ -64,6 +64,7 @@ def first_order(*, nfp, dvp, B0, G0, Bbar, sG, I2, p2, **fields):
     """The first-order quantities the second order reads, on a given grid."""
     D = differentiation_matrix(dvp.size, period=2 * np.pi / nfp) / dvp[:, None]
     geometry = SimpleNamespace(
+        samples=SimpleNamespace(phi=jnp.zeros(1)),
         d_d_varphi=D,
         d_varphi_d_phi=dvp,
         abs_G0_over_B0=jnp.abs(G0) / B0,
@@ -323,14 +324,249 @@ def test_gradients_match_finite_differences(objective, point, step):
     )
 
 
-def test_second_order_refuses_quasi_isodynamic_fields():
-    solution = nax.Qic(
-        rc=(1.0, 0.0, -0.2),
-        zs=(0.0, 0.0, 0.35),
-        B0_vals=(1.0, 0.16),
-        d_svals=(0.0, 1.08, 0.26, 0.46),
-        omn_method="buffer",
-        nphi=31,
+def test_qic_second_and_third_order_equations_symmetry_and_diagnostics():
+    """Qic r2/r3 satisfies A.2 and flux equations, finite-p2 parity, and field-jet checks."""
+
+    from nearax.spectral import fourier_interpolate
+
+    base = dict(
+        rc=(1.0, 0.0, -0.2, 0.0),
+        zs=(0.0, 0.0, 0.35, 0.0),
+        nfp=1,
+        B0_vals=(1.2, 0.15, 0.02),
+        d_over_curvature=(0.6, 0.05),
+        omn_method="simple-fourier",
+        k_buffer=3,
+        p2=-2e5,
+        I2=0.25,
+        X2c_vals=(0.0, 0.05, -0.02),
+        X2s_vals=(0.04, 0.03),
+        nphi=101,
     )
-    with pytest.raises(ValueError, match="not available yet for quasi-isodynamic"):
-        solve_second_order(solution)
+    q1 = nax.Qic(**base, order="r1")
+    q2 = nax.Qic(**base, order="r2")
+    q3 = nax.Qic(**base, order="r3", diagnostics=True)
+
+    # Sequential upgrade matches integrated Qic(..., order="r3").
+    q3_seq = nax.solve_third_order(solve_second_order(q1))
+    assert q3.order == "r3" and q3_seq.order == "r3"
+    np.testing.assert_allclose(q3.B20, q3_seq.B20, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(
+        q3.flux_constraint_coefficient, q3_seq.flux_constraint_coefficient, rtol=1e-13, atol=1e-13
+    )
+
+    assert bool(q2.linear_report.converged) and bool(q2.beta_1_report.converged)
+    assert float(nax.second_order_residuals(q2).maximum_absolute) < 1e-11
+
+    # X2c (odd sine series) and X2s (even cosine series) match their prescribed Fourier expansions.
+    x2c_modes = q2.nfp * jnp.arange(len(base["X2c_vals"]))
+    x2s_modes = q2.nfp * jnp.arange(len(base["X2s_vals"]))
+    np.testing.assert_allclose(
+        q2.X2c,
+        jnp.sin(q2.varphi[:, None] * x2c_modes) @ jnp.asarray(base["X2c_vals"]),
+        atol=1e-14,
+        rtol=1e-14,
+    )
+    np.testing.assert_allclose(
+        q2.X2s,
+        jnp.cos(q2.varphi[:, None] * x2s_modes) @ jnp.asarray(base["X2s_vals"]),
+        atol=1e-14,
+        rtol=1e-14,
+    )
+    assert float(q3.flux_constraint_residual) < 1e-12
+    assert float(q3.consistency_error) < 1e-12
+    assert float(jnp.max(jnp.abs(q3.X3s1))) > 1e-3
+    np.testing.assert_allclose(q3.X3s1, q3.X1s * q3.flux_constraint_coefficient, atol=1e-14)
+    np.testing.assert_allclose(q3.X3c1, q3.X1c * q3.flux_constraint_coefficient, atol=1e-14)
+
+    # Surface displacement difference (r3 - r2) / r^3 reproduces X3c1, X3s1, Y3c1, Y3s1 exactly.
+    from nearax.vmec import frenet_displacements
+
+    r_check = 0.02
+    theta_check = jnp.linspace(0.0, 2 * jnp.pi, 16, endpoint=False)[:, None]
+    X_r2, Y_r2, Z_r2 = frenet_displacements(q2, r_check, theta_check, q3.phi[None, :])
+    X_r3, Y_r3, Z_r3 = frenet_displacements(q3, r_check, theta_check, q3.phi[None, :])
+    v = theta_check + q3.helicity * q3.nfp * q3.varphi[None, :]
+    np.testing.assert_allclose(
+        (X_r3 - X_r2) / r_check**3,
+        q3.X3c1[None, :] * jnp.cos(v) + q3.X3s1[None, :] * jnp.sin(v),
+        atol=1e-12,
+        rtol=1e-12,
+    )
+    np.testing.assert_allclose(
+        (Y_r3 - Y_r2) / r_check**3,
+        q3.Y3c1[None, :] * jnp.cos(v) + q3.Y3s1[None, :] * jnp.sin(v),
+        atol=1e-12,
+        rtol=1e-12,
+    )
+    np.testing.assert_allclose(Z_r3 - Z_r2, 0.0, atol=1e-14)
+
+    # Shifted-grid beta_0(phi=0) = 0 preserves exact stellarator symmetry at finite p2.
+    period = 2 * np.pi / q2.nfp
+    phi0 = q2.phi[0]
+    assert abs(float(fourier_interpolate(q2.beta_0, -phi0, period=period))) < 1e-14
+    xs = jnp.asarray((0.3, 0.7, 1.2))
+    vp = fourier_interpolate(q2.beta_0, xs - phi0, period=period)
+    vm = fourier_interpolate(q2.beta_0, -xs - phi0, period=period)
+    np.testing.assert_allclose(vp, -vm, atol=1e-12)
+    assert not bool(q2.lasym) and not bool(q3.lasym)
+
+    b2 = nax.vmec_boundary(q2, 0.02, ntheta=24, mpol=6, ntor=8)
+    b3 = nax.vmec_boundary(q3, 0.02, ntheta=24, mpol=6, ntor=8)
+    assert float(jnp.max(jnp.abs(b2.RBS))) < 1e-13
+    assert float(jnp.max(jnp.abs(b2.ZBC))) < 1e-13
+    assert float(jnp.max(jnp.abs(b3.RBS))) < 1e-13
+    assert float(jnp.max(jnp.abs(b3.ZBC))) < 1e-13
+    assert float(jnp.max(jnp.abs(b3.R - b2.R))) > 1e-7
+
+    # Diagnostics: field_jet and singularity work; QS-only Mercier and optimize_B2c refuse cleanly.
+    fj = q3.field_jet
+    assert float(fj.maximum_field_error) < 1e-14
+    assert float(fj.maximum_gradient_error) < 1e-11
+    assert float(fj.maximum_divergence) < 1e-11
+    assert float(q3.r_singularity) > 0.1
+    with pytest.raises(NotImplementedError, match="quasisymmetric"):
+        nax.mercier_diagnostics(q2)
+    with pytest.raises(ValueError, match="quasisymmetric"):
+        nax.optimize_B2c(q2)
+
+    # Vacuum (p2 = I2 = 0) Hessian is symmetric in field and derivative indices (curl B = 0).
+    q_vac = nax.Qic(**(base | {"p2": 0.0, "I2": 0.0}), order="r2")
+    hess = q_vac.grad_grad_B_axis
+    assert float(jnp.max(jnp.abs(hess - jnp.swapaxes(hess, 1, 2)))) < 1e-9
+
+    # Theta-averaged Jacobian residual scales as O(r^3) at r2 and O(r^5) at r3 (tests X3s1/X3c1/Y3).
+    def theta_avg_jacobian_residual(sol, r):
+        g = sol.geometry
+        D, lp, kappa, tau = g.d_d_varphi, g.abs_G0_over_B0, g.curvature, g.torsion
+        B0, Bbar, G0 = sol.qi.B0, sol.inputs.spsi * sol.inputs.B0, sol.G0
+        r2d, r3d = sol.second_order, sol.third_order
+        th = jnp.linspace(0.0, 2 * jnp.pi, 16, endpoint=False)[:, None]
+        c1, s1, c2, s2 = jnp.cos(th), jnp.sin(th), jnp.cos(2 * th), jnp.sin(2 * th)
+        X1 = sol.X1c * c1 + sol.X1s * s1
+        Y1 = sol.Y1c * c1 + sol.Y1s * s1
+        X2 = r2d.X20 + r2d.X2c * c2 + r2d.X2s * s2
+        Y2 = r2d.Y20 + r2d.Y2c * c2 + r2d.Y2s * s2
+        Z2 = r2d.Z20 + r2d.Z2c * c2 + r2d.Z2s * s2
+        X3c1 = jnp.zeros_like(sol.X1c) if r3d is None else r3d.X3c1
+        X3s1 = jnp.zeros_like(sol.X1c) if r3d is None else r3d.X3s1
+        Y3c1 = jnp.zeros_like(sol.X1c) if r3d is None else r3d.Y3c1
+        Y3s1 = jnp.zeros_like(sol.X1c) if r3d is None else r3d.Y3s1
+        X3, Y3 = X3c1 * c1 + X3s1 * s1, Y3c1 * c1 + Y3s1 * s1
+        X = r * X1 + r**2 * X2 + r**3 * X3
+        Y = r * Y1 + r**2 * Y2 + r**3 * Y3
+        Z = r**2 * Z2
+        dX_dr = X1 + 2 * r * X2 + 3 * r**2 * X3
+        dY_dr = Y1 + 2 * r * Y2 + 3 * r**2 * Y3
+        dZ_dr = 2 * r * Z2
+        dX_dth = (
+            r * (-sol.X1c * s1 + sol.X1s * c1)
+            + r**2 * (-2 * r2d.X2c * s2 + 2 * r2d.X2s * c2)
+            + r**3 * (-X3c1 * s1 + X3s1 * c1)
+        )
+        dY_dth = (
+            r * (-sol.Y1c * s1 + sol.Y1s * c1)
+            + r**2 * (-2 * r2d.Y2c * s2 + 2 * r2d.Y2s * c2)
+            + r**3 * (-Y3c1 * s1 + Y3s1 * c1)
+        )
+        dZ_dth = r**2 * (-2 * r2d.Z2c * s2 + 2 * r2d.Z2s * c2)
+        dX_dp = (
+            r * (D @ sol.X1c * c1 + D @ sol.X1s * s1)
+            + r**2 * (D @ r2d.X20 + D @ r2d.X2c * c2 + D @ r2d.X2s * s2)
+            + r**3 * (D @ X3c1 * c1 + D @ X3s1 * s1)
+        )
+        dY_dp = (
+            r * (D @ sol.Y1c * c1 + D @ sol.Y1s * s1)
+            + r**2 * (D @ r2d.Y20 + D @ r2d.Y2c * c2 + D @ r2d.Y2s * s2)
+            + r**3 * (D @ Y3c1 * c1 + D @ Y3s1 * s1)
+        )
+        dZ_dp = r**2 * (D @ r2d.Z20 + D @ r2d.Z2c * c2 + D @ r2d.Z2s * s2)
+        rt = lp + dZ_dp - lp * kappa * X
+        rn = dX_dp + lp * kappa * Z - lp * tau * Y
+        rb = dY_dp + lp * tau * X
+        geom_vol = (
+            (dX_dr * dY_dth - dY_dr * dX_dth) * rt
+            + (dY_dr * dZ_dth - dZ_dr * dY_dth) * rn
+            + (dZ_dr * dX_dth - dX_dr * dZ_dth) * rb
+        ) / Bbar
+        B = B0 + r * B0 * kappa * X1 + r**2 * (r2d.B20 + r2d.B2c * c2 + r2d.B2s * s2)
+        boozer_vol = r * (G0 + r**2 * (r2d.G2 + sol.iota * sol.inputs.I2)) / B**2
+        return float(jnp.max(jnp.abs(jnp.mean(geom_vol - boozer_vol, axis=0))))
+
+    err_r2_big = theta_avg_jacobian_residual(q2, 0.02)
+    err_r2_small = theta_avg_jacobian_residual(q2, 0.01)
+    err_r3_big = theta_avg_jacobian_residual(q3, 0.02)
+    err_r3_small = theta_avg_jacobian_residual(q3, 0.01)
+    assert 2.9 < np.log2(err_r2_big / err_r2_small) < 3.1
+    assert 4.9 < np.log2(err_r3_big / err_r3_small) < 5.1
+    assert err_r3_small < 1e-2 * err_r2_small
+
+
+@pytest.mark.parametrize("sG", (1, -1))
+@pytest.mark.parametrize("spsi", (1, -1))
+def test_qic_third_order_consistency_all_signs(sG, spsi):
+    """Generalized Q_QI and B0_cancel agree with the parent Jacobian for all (sG, spsi)."""
+
+    sol = nax.Qic(
+        rc=(1.0, 0.0, -0.2, 0.0),
+        zs=(0.0, 0.0, 0.35, 0.0),
+        nfp=1,
+        B0_vals=(1.2, 0.15),
+        d_over_curvature=(0.6, 0.05),
+        omn_method="simple-fourier",
+        k_buffer=3,
+        p2=-2e5,
+        I2=0.2,
+        sigma0=0.1,
+        X2c_vals=(0.0, 0.04),
+        X2s_vals=(0.03, -0.02),
+        sG=sG,
+        spsi=spsi,
+        order="r3",
+        nphi=91,
+    )
+    assert float(sol.flux_constraint_residual) < 1e-12
+    assert float(sol.consistency_error) < 1e-12
+
+
+def test_qic_r3_gradients_and_vmap():
+    """Qic r2/r3 supports jacfwd, jacrev, and vmap matching central finite differences."""
+
+    def objective(params):
+        p2, x2c1, x2s0 = params
+        sol = nax.Qic(
+            rc=(1.0, 0.0, -0.2, 0.0),
+            zs=(0.0, 0.0, 0.35, 0.0),
+            nfp=1,
+            B0_vals=(1.1, 0.12),
+            d_over_curvature=(0.6, 0.04),
+            omn_method="simple-fourier",
+            k_buffer=2,
+            p2=p2,
+            I2=0.15,
+            X2c_vals=jnp.stack((jnp.asarray(0.0), x2c1)),
+            X2s_vals=jnp.stack((x2s0, jnp.asarray(0.02))),
+            order="r3",
+            nphi=41,
+        )
+        return (
+            jnp.mean(sol.B20**2)
+            + jnp.mean(sol.B2c**2)
+            + jnp.mean(sol.flux_constraint_coefficient**2)
+        )
+
+    point = jnp.asarray((-1.5e5, 0.04, 0.03))
+    step = jnp.asarray((50.0, 1e-5, 1e-5))
+    value = jax.jit(objective)
+    fd = [(value(point + h) - value(point - h)) / (2 * h.sum()) for h in jnp.diag(step)]
+    for derivative in (jax.jacfwd, jax.jacrev):
+        np.testing.assert_allclose(
+            jax.jit(derivative(objective))(point) * step,
+            jnp.asarray(fd) * step,
+            rtol=1e-5,
+            atol=1e-8,
+        )
+    batch = jnp.stack((point, point + step))
+    np.testing.assert_allclose(
+        jax.jit(jax.vmap(objective))(batch), [value(p) for p in batch], rtol=1e-12
+    )
