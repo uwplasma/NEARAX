@@ -82,3 +82,60 @@ plasma functions and STF packers of `nearax.plasma`, `to_vmec`, `vmec_boundary`,
 `uniform_cylindrical_surface`, `geometry.compute_axis_geometry`, and `second_order.MU0`.
 These module paths are kept stable, and the adapter's attributes and methods are checked by
 `tests/unit/test_api.py` and `.github/workflows/compatibility.yml`.
+
+
+## Command-line and TOML interface
+
+The `nearax` command solves both quasisymmetric (`Qsc`) and quasi-isodynamic (`Qic`)
+configurations from flat or sectioned TOML files and optional command-line overrides.
+Flat top-level `Qsc` files (`nearax case.toml`) remain supported and print a compact JSON
+summary to standard output.
+
+Structured TOML decks support the sections `[equilibrium]`, `[axis]`, `[qi]`,
+`[second_order]`, `[solver]`, `[optimize]`, `[diagnostics]`, `[field_jet]`, `[plasma]`,
+`[vmec]`, `[vmex]`, and `[output]`. Unknown keys, duplicate keys across sections,
+mismatched types, and colliding output paths (including overwriting the input TOML file)
+are rejected before solving.
+
+Any present action table (`[optimize]`, `[field_jet]`, `[plasma]`, `[vmec]`, `[vmex]`)
+runs by default and can be turned off with `enabled = false`.
+
+```toml
+[equilibrium]
+preset = "r2 section 5.3"
+order = "r2"
+nphi = 61
+
+[optimize]
+
+[diagnostics]
+b20 = true
+mercier = true
+singularity = true
+residuals = true
+
+[field_jet]
+
+[vmec]
+path = "input.case"
+r = 0.03
+
+[output]
+json = "summary.json"
+npz = "solution.npz"
+pretty = true
+```
+
+When `[vmec]` or `[vmex]` is configured without an explicit `order`, second-order
+solutions are automatically upgraded via `solve_third_order` so exported boundaries
+include the third-order flux-surface correction. When both `[vmec]` and `[vmex]` are
+enabled in the same run, they share one export order and radius `r`, and disagreeing
+values are rejected before solving.
+
+Run `nearax --list-presets` to print bundled paper presets, or override any TOML key from
+the command line with repeatable `--set section.key=value` options (parsed as TOML, so
+negative numbers such as `--set equilibrium.p2=-6e5` and arrays work directly):
+
+```bash
+nearax --preset "r2 section 5.1" --set equilibrium.p2=-6e5 --set diagnostics.mercier=true --to-vmec input.qa --r 0.02
+```
