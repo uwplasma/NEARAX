@@ -8,8 +8,10 @@ along a later axis of a constant array can give wrong values. The test suite pas
 your own code can be affected, so prefer Python 3.11 or newer.
 
 ```bash
-python -m pip install git+https://github.com/uwplasma/NEARAX.git
+python -m pip install nearax
 ```
+
+To install the latest development version from source, run `python -m pip install git+https://github.com/uwplasma/NEARAX.git`.
 
 This installs the solver, diagnostics, field-jet tools, VMEC export and Matplotlib
 plotting helpers. Install `vmex` separately (`python -m pip install vmex`) when using
