@@ -6,7 +6,7 @@ At second order, the Mercier terms, the total field jet and the singular radius 
 computed by `solve`. They are computed when first read:
 
 ```python
-solution = nax.Qsc(..., order="r2")
+solution = nax.Qsc.from_paper("r2 section 5.1", order="r2")
 solution.r_singularity        # runs singularity_diagnostics(solution)
 solution.grad_grad_B_axis     # runs total_field_jet(solution)
 solution.DMerc_times_r2       # runs mercier_diagnostics(solution)

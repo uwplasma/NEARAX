@@ -62,12 +62,11 @@ Tests, validation benchmarks, and contributor guidelines.
 
 ## What the code does
 
-Given a closed magnetic axis and a small set of scalar or harmonic parameters, NEARAX solves the
-Garren-Boozer near-axis equations
-{cite}`garren1991magnetic,landreman2019numerical,landreman2019highorder` for quasisymmetric
-configurations and the first-order omnigenity system
-{cite}`plunk2019direct,camachomata2022direct,rodriguez2025near` for quasi-isodynamic
-configurations.
+Given a closed magnetic axis and a few scalar or harmonic inputs, NEARAX constructs near-axis
+stellarator fields. It solves the Garren-Boozer equations for quasisymmetric configurations
+{cite}`garren1991magnetic,landreman2019numerical,landreman2019highorder`, and the first-order
+omnigenity system for quasi-isodynamic ones
+{cite}`plunk2019direct,camachomata2022direct,rodriguez2025near`.
 
 | capability | scope |
 | --- | --- |
@@ -82,7 +81,8 @@ configurations.
 * Every solution is an immutable JAX pytree. `solve` is compiled with `jax.jit`, and a new
   value of a scalar input does not recompile it.
 * The nonlinear and linear solves are differentiated through the implicit-function theorem
-  at the converged solution. A failed solve returns NaN derivatives, never a wrong one.
+  at the converged solution. A failed solve returns NaN derivatives, never a wrong one
+  (`Qic` raises `ValueError` outside JAX transforms and returns NaN inside them).
 * All computations require 64-bit floats.
 
 ## Quick look

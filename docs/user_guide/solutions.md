@@ -10,7 +10,7 @@ The JAX options `root_options` and `diagnostics` are keyword-only.
 The package includes 20 input sets from [pyQSC](https://github.com/landreman/pyQSC/blob/cd75359ea47548d5db7ccb458c100085c04ba1bc/qsc/configurations.py).
 For example, `Qsc.from_paper("precise QA", nphi=31)` overrides the grid size
 without importing pyQSC. Integers 1–5 and strings `"5.1"` through `"5.5"` select
-the corresponding second-order examples. Keep the name static when tracing. The returned solution exposes
+the corresponding second-order examples, which default to `order="r3"`. Keep the name static when tracing. The returned solution exposes
 the input coefficients directly, `order` as a string, `R0p` and `Z0p` in cylindrical
 angle, the differentiation matrices, `d_l_d_varphi`, `inv_L_grad_B` and `lasym`.
 
@@ -43,6 +43,8 @@ is a {class}`~nearax.QiInputs` and whose `qi` field holds a {class}`~nearax.QiFi
 
 | argument | default | meaning |
 | --- | --- | --- |
+| `rc`, `zs` | required | stellarator-symmetric axis Fourier series [m] |
+| `nfp` | `1` | number of field periods |
 | `B0_vals` | required | cosine harmonics of $B_0(\varphi)$ [T] |
 | `d_over_curvature` | `0.0` | scalar or cosine harmonics of $\bar d = d/\kappa$ |
 | `d_over_curvature_spline` | `()` | knots for the even degree-7 periodic spline $S(\varphi)$ |
@@ -51,8 +53,13 @@ is a {class}`~nearax.QiInputs` and whose `qi` field holds a {class}`~nearax.QiFi
 | `omn_method` | `"non-zone"` | field-line label mode ({doc}`qi_smooth_methods`) |
 | `k_buffer`, `p_buffer` | `1`, `2` | polynomial or Fourier label orders |
 | `label_svals` | `None` | differentiable sine modes for `omn_method="fourier"` |
-| `delta` | `None` | buffer width in Boozer angle (for `omn_method="buffer"`) |
+| `delta` | `None` (`0.2 * pi / nfp`) | buffer width in Boozer angle (for `omn_method="buffer"`) |
+| `sigma0` | `0.0` | $\sigma(0)$ |
+| `I2` | `0.0` | current coefficient [T/m] |
+| `sG`, `spsi` | `1`, `1` | signs of $G_0$ and of the toroidal flux |
+| `nphi` | `151` | grid points per field period (odd) |
 | `inflection_modes` | `(2, 1)` | even/odd axis modes enforcing zero curvature at extrema |
+| `root_options` | defaults | {class}`~nearax.RootSolveOptions` |
 
 ## The solution object
 

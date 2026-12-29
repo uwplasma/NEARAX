@@ -57,11 +57,11 @@ The interface was validated against VMEX commit `2a40d756`
 [ESSOS](https://github.com/uwplasma/ESSOS) uses NEARAX through two entry points.
 
 **Near-axis field.** `nearax.near_axis.near_axis` is a thin mutable adapter over
-{func}`~nearax.solve` for stellarator-symmetric axes. It keeps the pyQSC/ESSOS
-interface: constructor arguments `rc, zs, etabar, B0, sigma0, I2, nphi, spsi, sG, nfp,
-order, B2c, p2, B2s`, the degrees of freedom `dofs`/`x` ordered `rc, zs, etabar` (setting
-them re-solves), the historical `(component, sample)` layouts of `B_axis`, `grad_B_axis`,
-and `grad_grad_B_axis`, and `get_boundary`, `to_vmec`, `plot`, `B_mag`, and `to_vtk`. Every
+{func}`~nearax.solve` for stellarator-symmetric axes. It preserves the pyQSC/ESSOS
+constructor arguments (`rc, zs, etabar, B0, sigma0, I2, nphi, spsi, sG, nfp, order, B2c,
+p2, B2s`) and exposes degrees of freedom `dofs`/`x` ordered `rc, zs, etabar` (setting them
+re-solves). It also keeps the `(component, sample)` layouts of `B_axis`, `grad_B_axis`, and
+`grad_grad_B_axis`, along with `get_boundary`, `to_vmec`, `plot`, `B_mag`, and `to_vtk`. Every
 other attribute is delegated to the immutable `solution`. It requires odd `nphi`. New code
 should use `solve` directly.
 

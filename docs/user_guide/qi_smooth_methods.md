@@ -1,6 +1,6 @@
-# Smooth Quasi-Isodynamic (QI) Parameterizations
+# Smooth quasi-isodynamic (QI) parameterizations
 
-## 1. Why Buffer Zones Are Non-Smooth
+## 1. Why buffer zones are non-smooth
 
 In a first-order quasi-isodynamic (QI) near-axis expansion, the magnetic field strength is
 
@@ -20,7 +20,7 @@ To make $a(\varphi)$ periodic, {cite:t}`plunk2019direct` introduced **buffer zon
 
 {func}`nearax.Qic` provides smooth global and spectral alternatives for both the field-line label $a(\varphi)$ and the first-order amplitude $d(\varphi)$.
 
-## 2. Field-Line Label Modes (`omn_method`)
+## 2. Field-line label modes (`omn_method`)
 
 With $x = n_\mathrm{fp}\,y / \pi \in [-1, 1]$ and $y = \varphi - \pi/n_\mathrm{fp}$, `Qic(..., omn_method=...)` supports six parameterizations of $a(\varphi)$ and its window factor $w(\varphi) = 1 - a'(\varphi)$:
 
@@ -73,7 +73,7 @@ With $x = n_\mathrm{fp}\,y / \pi \in [-1, 1]$ and $y = \varphi - \pi/n_\mathrm{f
 
    $C^\infty$ periodic and fully differentiable with respect to `label_svals` for direct optimization. `label_svals` is required when `omn_method="fourier"` and raises `ValueError` if passed with any other `omn_method`.
 
-### Comparison Summary
+### Comparison summary
 
 | `omn_method` | Smoothness | $a'(0)$ at minimum | Label spectrum decay | Typical use |
 | --- | --- | --- | --- | --- |
@@ -81,17 +81,17 @@ With $x = n_\mathrm{fp}\,y / \pi \in [-1, 1]$ and $y = \varphi - \pi/n_\mathrm{f
 | `"non-zone"` | $C^1$ (periodic) | $1$ | Algebraic | Default `pyQIC`-compatible QI |
 | `"non-zone-smoother"` | $C^3$ (periodic) | $1$ | Algebraic | Smoother global polynomial |
 | `"non-zone-fourier"` | $C^\infty$ | $\neq 1$ (truncation error) | Exponential | Legacy 5-mode comparison only |
-| `"simple-fourier"` | $C^\infty$ | $1$ (exact to $O(y^{2k})$) | Exponential | Smooth QI optimization candidate |
+| `"simple-fourier"` | $C^\infty$ | $1$ | Exponential | Smooth QI optimization candidate |
 | `"fourier"` | $C^\infty$ | User-controlled | Exponential | Gradient-based optimization over `label_svals` |
 
-### Smoothness Trade-Offs and Axis-Limited Resolution
+### Smoothness trade-offs and axis-limited resolution
 
-Run `python examples/17_qi_smoothness_comparison.py` (optionally with `--plot`) to compare six configurations on the one-period QI axis of {cite:t}`jorge2022single` at `nphi = 301`: five `omn_method` label modes (`"buffer"`, `"non-zone"`, `"non-zone-smoother"`, `"non-zone-fourier"`, `"simple-fourier"`) plus a degree-7 `d_over_curvature_spline` amplitude variant (see {doc}`../examples/17_qi_smoothness_comparison`).
+Run `python examples/17_qi_smoothness_comparison.py` (optionally with `--plot`) to compare six configurations on the one-period QI axis of {cite:t}`jorge2022single` at `nphi = 301`. The comparison covers five `omn_method` label modes (`"buffer"`, `"non-zone"`, `"non-zone-smoother"`, `"non-zone-fourier"`, `"simple-fourier"`) plus a degree-7 `d_over_curvature_spline` amplitude variant ({doc}`../examples/17_qi_smoothness_comparison`).
 
-- Smooth global Fourier labels (`"simple-fourier"`, `"fourier"`) eliminate derivative jumps in $a(\varphi)$, at the cost of a nonzero departure from exact omnigenity across the period rather than confining the analytic departure to a buffer of width $\delta$.
-- Spectral convergence of the full solution also depends on the axis itself: on the strongly shaped one-period axis of {cite:t}`jorge2022single` in `float64` (`JAX_ENABLE_X64=1`), rapid variation of torsion and $d/\kappa$ near the curvature zero limits the upper-half **cylindrical-$\phi$** `rfft(sigma)` RMS tail normalized by its peak mode ($\approx 3.2\times 10^{-6}$ to $4.1\times 10^{-6}$) and `grad_B_axis` relative trace ($\approx 4.8\times 10^{-3}$ to $6.3\times 10^{-3}$) at `nphi = 301` across all six configurations.
+- Smooth global Fourier labels (`"simple-fourier"`, `"fourier"`) remove derivative jumps in $a(\varphi)$. In exchange, they allow a small departure from exact omnigenity across the period rather than confining it to a buffer of width $\delta$.
+- The axis shape also limits convergence. At `nphi = 301` in `float64` (`JAX_ENABLE_X64=1`), the six cases give a $\sigma$ tail of $3.2\times 10^{-6}$ to $4.1\times 10^{-6}$ and a `grad_B_axis` trace error of $4.8\times 10^{-3}$ to $6.3\times 10^{-3}$. The tail is the RMS of the upper half of the cylindrical-$\phi$ `rfft(sigma)` spectrum over its peak.
 
-## 3. First-Order Amplitude Parameterizations (`d`)
+## 3. First-order amplitude parameterizations (`d`)
 
 In {func}`nearax.Qic`, the first-order amplitude $d(\varphi)$ is the sum of four additive terms:
 
@@ -108,7 +108,7 @@ where:
 - `d_svals`: 1D array of sine modes $d_m$ (entry 0 has no effect).
 - `k_second_order_SS`: scalar empirical shape parameter multiplying $B_0'(\varphi)/B_0(\varphi)$ (computed via `jax.jvp` for arbitrary `B0_vals`).
 
-## 4. Numerical and Compatibility Caveats
+## 4. Numerical and compatibility caveats
 
 1. **5-mode `"non-zone-fourier"` slope warning:** Truncating `"non-zone"` to 5 sine modes breaks exact omnigenity at the field minimum: $a'(0) = 1.02, 1.06, 1.13, 1.29$ for $k = 1, 2, 3, 5$ instead of $1$. Prefer `"simple-fourier"` (which guarantees $a'(0) = 1$ for every $k$) for new studies.
 2. **`pyQIC` compatibility notes:**
@@ -117,7 +117,7 @@ where:
 3. **Caller spline resolution responsibility:** `d_over_curvature_spline` does not reject knot counts that exceed the toroidal grid's Nyquist limit. Keep `len(d_over_curvature_spline) << nphi / 2` to avoid aliasing.
 4. **Grid resolution for $\nabla\mathbf{B}$:** Near the curvature zero at the field maximum, $\tau$ and $d/\kappa$ vary rapidly regardless of label smoothness. The trace of `grad_B_axis` is a divergence diagnostic rather than a bound on the full gradient error. For the one-period configuration of {cite:t}`jorge2022single`, `nphi = 301` and `401` keep the relative trace ratio below 1 % and 0.1 %, respectively. Compare results on finer grids to verify gradient accuracy for other configurations.
 
-## 5. Usage Example
+## 5. Usage example
 
 ```python
 import jax

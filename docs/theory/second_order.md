@@ -3,12 +3,10 @@
 `order="r2"` solves the complete $O(r^2)$ system of {cite:t}`landreman2019highorder`
 (their equations 36-54) with pressure $p_2$ and current $I_2$ both allowed to be nonzero.
 The constants $B_{2c}$ and $B_{2s}$ are inputs. Below, $\ell' = |G_0|/B_0$, $s = s_Gs_\psi$,
-$c_I = s_\psi I_2/B_0$ and a prime is $d/d\varphi$. The equations below are shown for quasisymmetry (constant $B_0$, $X_{1s} = 0$). In the
-implementation (`second_order.py`), the coupled system is written as one unified residual
-following appendices A.2 and A.3 of {cite:t}`landreman2019highorder` with varying $B_0(\varphi)$,
-nonzero $X_{1s}$, $\beta_0$, and $\beta_{1c}$ using Boozer-angle averages. Public second-order
-solves currently cover quasisymmetry only, and requesting `order >= 2` on a quasi-isodynamic
-input raises an explicit error.
+$c_I = s_\psi I_2/B_0$ and a prime is $d/d\varphi$. The equations below are shown for quasisymmetry (constant $B_0$, $X_{1s} = 0$). The code
+writes the coupled system as one residual, following appendix A.2 of
+{cite:t}`landreman2019highorder`. It keeps $B_0(\varphi)$, $X_{1s}$, $\beta_0$ and $\beta_{1c}$.
+Public second-order solves cover quasisymmetry only. `Qic` has no `order` argument.
 
 ## Explicit stages
 

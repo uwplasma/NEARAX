@@ -172,8 +172,7 @@ The field gradient needs a finer grid than $\iota$, because the torsion and $d/\
 near the curvature zero at the field maximum. For the one-period configuration of {cite:t}`jorge2022single`, the trace of `grad_B_axis`
 (which vanishes for an exact divergence-free field) is 6 % of its largest entry at $n_\phi = 151$,
 0.6 % at 301 and 0.06 % at 401, for smooth and non-smooth labels alike. That trace is a
-divergence diagnostic rather than a bound on the full gradient error. For that one-period case,
-$n_\phi = 301$ and 401 keep the trace ratio below 1 % and 0.1 %, respectively. Compare results on
+divergence diagnostic rather than a bound on the full gradient error. Compare results on
 finer grids to verify gradient accuracy.
 The axis must be stellarator symmetric with simple curvature zeros and an integer helicity,
 and $d/\kappa$ must keep one sign. A violated condition or a failed solve raises
