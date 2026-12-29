@@ -614,6 +614,16 @@ def test_path_collisions_refused_before_solving(tmp_path, monkeypatch):
         assert case.read_text() == original
         assert solved == []
 
+    # Case-equivalent absent output destinations (e.g. macOS APFS)
+    monkeypatch.setattr(
+        sys, "argv", ["nearax", str(case), "--json", "Report.npz", "--npz", "report"]
+    )
+    with pytest.raises(SystemExit, match="path collision"):
+        cli.run()
+    assert not (tmp_path / "Report.npz").exists()
+    assert not (tmp_path / "report.npz").exists()
+    assert solved == []
+
 
 def test_section_validation_and_conflicts(tmp_path, monkeypatch):
     path = tmp_path / "bad_section.toml"
@@ -640,6 +650,7 @@ def test_section_validation_and_conflicts(tmp_path, monkeypatch):
             "vmec.order and vmex.order must match",
         ),
         ('[vmec]\npath = "a.vmec"\nr = 0.02\n[vmex]\nr = 0.05', "vmec.r and vmex.r must match"),
+        ('[vmec]\npath = "a.vmec"\n[vmex]', "r must be set when both"),
         (
             "[diagnostics]\nsmooth_maximum_power = 8",
             "diagnostics.smooth_maximum_power requires diagnostics.b20 = true",

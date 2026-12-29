@@ -250,6 +250,8 @@ def _preflight(cfg: dict[str, Any], source: Path | None) -> tuple[Path | None, P
             v1, v2 = cfg["vmec"].get(key), cfg["vmex"].get(key)
             if v1 is not None and v2 is not None and v1 != v2:
                 raise ValueError(f"vmec.{key} and vmex.{key} must match when both are enabled")
+        if cfg["vmec"].get("r") is None and cfg["vmex"].get("r") is None:
+            raise ValueError("r must be set when both [vmec] and [vmex] are enabled")
     json_p = Path(j) if (j := cfg["output"].get("json")) else None
     npz_p = (
         Path(n if n.endswith(".npz") else f"{n}.npz") if (n := cfg["output"].get("npz")) else None
@@ -263,8 +265,12 @@ def _preflight(cfg: dict[str, Any], source: Path | None) -> tuple[Path | None, P
     ):
         if p is None:
             continue
+        res = p.resolve()
         st = p.stat() if p.exists() else None
-        for ident in (p.resolve(), (st.st_dev, st.st_ino)) if st else (p.resolve(),):
+        idents: list[Any] = [res, str(res).casefold()]
+        if st is not None:
+            idents.append((st.st_dev, st.st_ino))
+        for ident in idents:
             if ident in seen:
                 raise ValueError(f"Output path collision between {seen[ident]} and {label}: {p}")
             seen[ident] = label
