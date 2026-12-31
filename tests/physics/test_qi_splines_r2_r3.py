@@ -509,3 +509,13 @@ def test_example_decks_recompute_the_shaping(deck, monkeypatch, capsys) -> None:
     case = NFP1_BASE | dict(d_over_curvature_spline=knots, p2=-2.5e5 if deck[:2] == "19" else 0.0)
     expected = nax.Qic(**case, qi_X2_knots=8, order="r3")
     assert summary["r_singularity"] == pytest.approx(float(expected.r_singularity), rel=1e-10)
+
+
+def test_seed_deck_keeps_its_transform_and_usable_radius(monkeypatch, capsys) -> None:
+    """The finished design of example 20 gives the same solution at a lower resolution."""
+    path = Path(__file__).parents[2] / "examples/20_qi_seed_search.toml"
+    monkeypatch.setattr(sys, "argv", ["nearax", str(path), "--set=equilibrium.nphi=81"])
+    cli.run()
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["iota"] == pytest.approx(-0.636703, abs=1e-5)
+    assert summary["r_singularity"] == pytest.approx(1.42038 * 0.0941646, rel=5e-3)

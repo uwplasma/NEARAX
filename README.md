@@ -221,6 +221,7 @@ Full documentation, governing equations, tutorials, and API reference are hosted
 | [`13_vmec_export.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/13_vmec_export.py), [`14_vmex_radial_profiles.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/14_vmex_radial_profiles.py) | VMEC export and differentiable VMEX profiles |
 | [`16_first_order_qi.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/16_first_order_qi.py), [`17_qi_smoothness_comparison.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/17_qi_smoothness_comparison.py) | First-order QI and smooth label comparison |
 | [`18_second_order_qi_splines.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/18_second_order_qi_splines.py), [`19_finite_beta_qi_r2_r3.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/19_finite_beta_qi_r2_r3.py) | Second-order QI from splines, in vacuum and at finite pressure (with TOML files) |
+| [`20_qi_seed_search.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/20_qi_seed_search.py) | Search for a practical QI field at 1 % beta (with a finished design as TOML file) |
 
 Validation benchmarks and resolved-volume Biot-Savart studies live in [plasma-coil-fields](https://github.com/rogeriojorge/plasma-coil-fields/tree/pyqsc-jax-validation/pyqsc_jax_validation).
 
