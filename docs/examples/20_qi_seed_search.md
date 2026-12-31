@@ -26,10 +26,17 @@ With `mpol = 8`, `ntor = 32` and 101 surfaces at the full radius:
 | | search result | finished design |
 | --- | --- | --- |
 | Mercier stable for normalized flux $s$ | 0.09 to 0.99 | 0.07 to 0.41 |
-| effective ripple at $s = 0.25$, $0.9$ | 0.58 %, 0.96 % | 0.12 %, 0.53 % |
+| effective ripple at $s = 0.25$, $0.9$ | 0.58 %, 0.88 % | 0.13 %, 0.51 % |
 | aspect ratio | 9.71 | 9.88 |
 | elongation near the axis | 7.0 | 7.1 |
 | elongation of the VMEX boundary | 9.5 | 8.3 |
+| largest over smallest width of the VMEX boundary | 5.0 | 7.0 |
+
+The ripple comes from NEO_JAX 1.3.2 with 128 nodes per field period, 16 pitch nodes, 64 nodes per well
+and 6 toroidal turns (`RippleBudget`), and 16 by 32 Boozer modes. The default sampling is too coarse for
+a field with one period and can miss up to a third of the ripple in similar designs. The elongation of
+the VMEX boundary is that of an ellipse with the same area and perimeter as the cut at constant toroidal
+angle. For bent cuts it is much larger than the ratio of the widths.
 
 The lower end of the stable range depends on the resolution. With 51 surfaces it is 0.14 and 0.12,
 and the finished design is then stable only up to 0.34.
