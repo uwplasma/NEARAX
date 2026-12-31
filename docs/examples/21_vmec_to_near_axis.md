@@ -56,6 +56,12 @@ four periods are not, and their $\iota$ is wrong by 19 % and 46 %. `polish=True`
 $\bar\eta$ and $B_{2c}$ by least squares and recovers $\iota$. The axis moves by 1.5 % and 2.5 %
 of the largest fitted $r$, and the variation of $B_{20}$ grows.
 
+Radial resolution limits the good cases. VMEC is least accurate near the axis, and its error in
+$|B|$ is divided by $r^2$ in $B_{20}$ and $B_{2c}$. With 50, 101 and 201 surfaces the precise QA
+gives $B_{2c}$ = 0.232, 0.255 and 0.265 T/m², against the published 0.269. The precise QH gives a
+VMEC $\iota$ of 1.2385, 1.2409 and 1.2416, which approaches the near-axis value, so `polish` would
+follow a mesh error there. Use at least 100 surfaces.
+
 ```{literalinclude} ../../examples/21_vmec_to_near_axis.py
 :language: python
 :caption: examples/21_vmec_to_near_axis.py

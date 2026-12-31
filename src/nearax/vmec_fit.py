@@ -129,7 +129,7 @@ def _spectrum_from_state(equilibrium: Any, s_max: float, mboz: int, nboz: int) -
     from vmex.core.omnigenity import boozer_spectrum_state
 
     state, runtime = equilibrium.state, equilibrium.runtime
-    if runtime is None or runtime.setup.lasym or runtime.setup.gamma != 0:
+    if runtime is None or runtime.setup.lasym or runtime.gamma != 0:
         raise ValueError("A VMEX state needs its runtime, lasym = False and gamma = 0.")
     cells = state.R_cos.shape[0] - 1
     rows = np.flatnonzero(np.arange(cells) + 0.5 < s_max * cells)
