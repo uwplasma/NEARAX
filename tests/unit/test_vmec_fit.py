@@ -166,7 +166,7 @@ def test_files_and_states_give_the_same_fit(monkeypatch):
     axis, s, zero = stored["axis"], stored["s_b"], np.zeros(9)
     full = {name: np.append(stored[name], np.nan) for name in ("s_b", "pressure_b")}
     full["s_b"][-1] = 0.51  # a surface beyond s_max, which the readers leave out
-    table = {k: v for k, v in stored.items() if k[1:3] == "mn" and v is not None}
+    table = {k: v for k, v in stored.items() if k[1:3] == "mn"}
     wout = SimpleNamespace(
         raxis_cc=axis.rc,
         raxis_cs=zero,
