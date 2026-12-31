@@ -73,23 +73,29 @@ With $x = n_\mathrm{fp}\,y / \pi \in [-1, 1]$ and $y = \varphi - \pi/n_\mathrm{f
 
    $C^\infty$ periodic and fully differentiable with respect to `label_svals` for direct optimization. `label_svals` is required when `omn_method="fourier"` and raises `ValueError` if passed with any other `omn_method`.
 
-### Comparison summary
+### Which method to use
 
-| `omn_method` | Smoothness | $a'(0)$ at minimum | Label spectrum decay | Typical use |
-| --- | --- | --- | --- | --- |
-| `"buffer"` | $C^2$ (piecewise) | $1$ (analytic interior, numerical ringing) | Algebraic | Analytic interior comparisons |
-| `"non-zone"` | $C^1$ (periodic) | $1$ | Algebraic | Default `pyQIC`-compatible QI |
-| `"non-zone-smoother"` | $C^3$ (periodic) | $1$ | Algebraic | Smoother global polynomial |
-| `"non-zone-fourier"` | $C^\infty$ | $\neq 1$ (truncation error) | Exponential | Legacy 5-mode comparison only |
-| `"simple-fourier"` | $C^\infty$ | $1$ | Exponential | Smooth QI optimization candidate |
-| `"fourier"` | $C^\infty$ | User-controlled | Exponential | Gradient-based optimization over `label_svals` |
+| `omn_method` | continuous derivatives of $a$ | first jump and its size | $w$, lower half | $w$, $\lvert y\rvert<0.8\pi$ | when to use |
+| --- | --- | --- | --- | --- | --- |
+| `"buffer"` | 2 | $a^{(3)}$ at the zone edges, $12\pi/(n_\mathrm{fp}\delta^3)$ = 152 | 0.0000 | 0.0014 | omnigenity outside the zones matters most, `order="r1"` |
+| `"non-zone"` | 1 | $a''$ at the maximum, $4k(2k+1)n_\mathrm{fp}/\pi$ = 26.7 | 0.1059 | 1.7902 | default, comparison with `pyQIC` |
+| `"non-zone-smoother"` | 3 | $a^{(4)}$ at the maximum, 143 | 0.2069 | 2.2511 | as `"non-zone"` with a continuous $a''$ |
+| `"non-zone-fourier"` | all | none | 0.2442 | 1.8005 | comparison with `pyQIC`, low `k_buffer` |
+| `"simple-fourier"` | all | none | 0.1217 | 2.4188 | new smooth designs, `order="r2"` and `"r3"` |
+| `"fourier"` | all | none | set by `label_svals` | set by `label_svals` | optimization over the label |
 
-### Smoothness trade-offs and axis-limited resolution
+The sizes hold for the one-period case of {doc}`../examples/17_qi_smoothness_comparison`
+($\delta = 0.2\pi$, $k = 3$, $p = 4$, and $k = 5$ for `"simple-fourier"`), which prints $w$. Exact
+omnigenity is $w = 0$. The lower half is $|y| < \pi/2$, where $B_0$ is below its mean. A spline for
+$d/\kappa$ or $B_0$ has six continuous derivatives and leaves $a$ and $w$ unchanged.
 
-Run `python examples/17_qi_smoothness_comparison.py` (optionally with `--plot`) to compare six configurations on the one-period QI axis of {cite:t}`jorge2022single` at `nphi = 301`. The comparison covers five `omn_method` label modes (`"buffer"`, `"non-zone"`, `"non-zone-smoother"`, `"non-zone-fourier"`, `"simple-fourier"`) plus a degree-7 `d_over_curvature_spline` amplitude variant ({doc}`../examples/17_qi_smoothness_comparison`).
-
-- Smooth global Fourier labels (`"simple-fourier"`, `"fourier"`) remove derivative jumps in $a(\varphi)$. In exchange, they allow a nonzero departure from exact omnigenity across the period rather than confining it to a buffer of width $\delta$.
-- The axis shape also limits convergence. At `nphi = 301` in `float64` (`JAX_ENABLE_X64=1`), the six cases give a $\sigma$ tail of $3.2\times 10^{-6}$ to $4.1\times 10^{-6}$ and a `grad_B_axis` trace error of $4.8\times 10^{-3}$ to $6.3\times 10^{-3}$. The tail is the RMS of the upper half of the cylindrical-$\phi$ `rfft(sigma)` spectrum over its peak.
+- No method is best in every column. Smoother labels depart from omnigenity over more of the well.
+- All six cases share one analytic axis, so the label adds no jump in curvature or torsion. The axis
+  also limits the resolution: at `nphi = 301` the $\sigma$ tail ($3.2$ to $4.1\times 10^{-6}$) and the
+  trace error of `grad_B_axis` ($4.8$ to $6.3\times 10^{-3}$) are similar for all of them.
+- In a VMEC file `"non-zone"` needs `ntor` of at least 60, and 30 is enough for `"buffer"`
+  ({doc}`../theory/vmec`). VMEX has been compared with near-axis fields on different axes for
+  different labels, so those checks do not rank the methods.
 
 ## 3. First-order amplitude parameterizations (`d`)
 
@@ -194,7 +200,11 @@ $$
 
 For $X_{2c}^{\mathrm{QI}}$ to remain nonsingular across the curvature zeros at the
 turning points, the regularity condition $N(0) = N(\pi/n_\mathrm{fp}) = 0$ must hold
-{cite}`rodriguez2025near`. NEARAX exposes four helpers for this workflow:
+{cite}`rodriguez2025near`. `Qic(..., order="r3", qi_X2_knots=24)` builds this shaping in one
+call, and `qi_X2_knots = 24` under `[second_order]` does the same in a TOML file. The knots are
+computed again whenever the axis, field or amplitude changes, and do not depend on `p2`. More
+knots follow the condition more closely but sharpen $X_2$, which lowers
+$r_\mathrm{sing}$ ({doc}`../examples/18_second_order_qi_splines`). The helpers behind it are:
 
 - `qi_turning_point_consistency(solution)` returns `(values, residual)` evaluating
   $N(0), N(\pi/n_\mathrm{fp})$ and their squared norm.
@@ -207,5 +217,5 @@ turning points, the regularity condition $N(0) = N(\pi/n_\mathrm{fp}) = 0$ must 
   `B2c_qi_deviation_max`, `turning_point_residual`) together with stellarator-symmetry and
   spectral-resolution checks (`B20_even_symmetry_error`, `B2s_qi_odd_symmetry_error`).
 
-See `examples/18_second_order_qi_splines.py` and `examples/19_finite_beta_qi_r2_r3.py`
-(paired with `.toml` CLI decks) for vacuum and finite-beta `r2`/`r3` workflows.
+{doc}`../examples/18_second_order_qi_splines` and {doc}`../examples/19_finite_beta_qi_r2_r3`
+run this in vacuum and at finite pressure, from Python and from TOML.

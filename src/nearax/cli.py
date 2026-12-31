@@ -68,7 +68,7 @@ _SECTIONS: dict[str, frozenset[str]] = {
     "equilibrium": _fs("kind preset etabar B0 nphi sG spsi order diagnostics sigma0 I2 p2"),
     "axis": _fs("rc rs zc zs nfp"),
     "qi": _QIC_ONLY,
-    "second_order": _fs("B2c B2s p2 I2 X2c_vals X2s_vals X2c_spline X2s_spline"),
+    "second_order": _fs("B2c B2s p2 I2 X2c_vals X2s_vals X2c_spline X2s_spline qi_X2_knots"),
     "solver": _sig(nax.RootSolveOptions),
     "optimize": _fs("enabled") | _OPT_K,
     "diagnostics": _fs("b20 smooth_maximum_power mercier singularity residuals qi_r2")
@@ -96,7 +96,7 @@ _RULES: dict[str, _Rule] = {
         ("atol rtol step_tolerance degeneracy_tolerance", *_NN),
         ("toroidal_angle_tolerance coefficient_tolerance", *_NN),
         ("nfp nphi sG spsi k_buffer p_buffer helicity_m helicity_n", _int, "an integer"),
-        ("ntheta mpol nstep max_iterations", *_POS_INT),
+        ("ntheta mpol nstep max_iterations qi_X2_knots", *_POS_INT),
         ("ntor ntor_max max_steps max_backtracking_steps newton_iterations", *_N0),
         ("diagnostics enabled exact_condition_number b20 mercier", *_BL),
         ("singularity residuals qi_r2 multigrid pretty", *_BL),
