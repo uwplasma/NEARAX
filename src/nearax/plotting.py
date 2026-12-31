@@ -17,6 +17,7 @@ from nearax.models import NearAxisSolution
 
 if TYPE_CHECKING:
     from nearax.plasma import PlasmaHessianData
+    from nearax.vmec_fit import VmecFit
 
 
 def _matplotlib():
@@ -454,3 +455,62 @@ def set_axes_equal(ax, *data: Any) -> None:
         middle = 0.5 * (lower + upper)
         setter(middle - half, middle + half)
     ax.set_box_aspect((1, 1, 1))
+
+
+def plot_vmec_fit(fit: VmecFit, *, surface: int = -1):
+    """Compare a :func:`nearax.from_vmec` fit with its equilibrium in six panels.
+
+    Solid lines are the equilibrium, dashed lines the near-axis solution, and the gray line the
+    mean of ``B20``. The titles give the rms deviation of the equilibrium from the constants of
+    quasisymmetry, both values of ``iota``, and the rms difference of ``|B|`` at the radius
+    ``fit.r[surface]``.
+    """
+
+    plt = _matplotlib()
+    figure, axes = plt.subplots(2, 3, figsize=(12.0, 6.8), layout="constrained")
+    figure.suptitle("solid: VMEC equilibrium, dashed: near-axis solution, gray: mean of $B_{20}$")
+    q, B0 = fit.solution, float(fit.solution.B0)
+    angle = np.asarray(q.varphi) * q.inputs.axis.nfp / (2 * np.pi)
+
+    def compare(ax, *curves):
+        for number, (label, values, constant) in enumerate(curves):
+            ax.plot(angle, np.asarray(values), color=f"C{number}", label=label)
+            constant = np.broadcast_to(np.asarray(constant), angle.shape)
+            ax.plot(angle, constant, color=f"C{number}", linestyle="--")
+        ax.set_xlabel("Boozer angle / field period")
+        ax.legend()
+
+    first = [100 * float(fit.deviation(name) / fit.mean("B1c")) for name in ("B1c", "B1s")]
+    compare(axes[0, 0], (r"$B_{1c}$", fit.B1c, B0 * q.etabar), (r"$B_{1s}$", fit.B1s, 0.0))
+    axes[0, 0].set(
+        ylabel="T/m", title=f"rms / mean: $B_{{1c}}$ {first[0]:.2g} %, $B_{{1s}}$ {first[1]:.2g} %"
+    )
+    if q.second_order is not None:
+        compare(axes[0, 1], (r"$B_{20}$", fit.B20, q.B20))
+        compare(axes[0, 2], (r"$B_{2c}$", fit.B2c, q.B2c), (r"$B_{2s}$", fit.B2s, q.B2s))
+    rms = {name: float(fit.deviation(name)) for name in ("B20", "B2c", "B2s")}
+    axes[0, 1].axhline(float(fit.mean("B20")), color="0.6", linewidth=1)
+    axes[0, 1].set(ylabel="T/m$^2$", title=f"$B_{{20}}$ rms {rms['B20']:.2g} T/m$^2$")
+    axes[0, 2].set(
+        ylabel="T/m$^2$",
+        title=f"rms: $B_{{2c}}$ {rms['B2c']:.2g}, $B_{{2s}}$ {rms['B2s']:.2g} T/m$^2$",
+    )
+
+    compare(axes[1, 0], ("elongation", fit.elongation, q.elongation))
+    axes[1, 0].set_title(rf"$\iota$: VMEC {float(fit.iota):.4f}, near axis {float(q.iota):.4f}")
+    axis = evaluate_axis(fit.spectrum["axis"], q.phi)
+    compare(axes[1, 1], ("$R - R_0$", axis.R - q.rc[0], q.R0 - q.rc[0]), ("$Z$", axis.Z, q.Z0))
+    axes[1, 1].set(ylabel="axis [m]", title="magnetic axis")
+
+    fields = [np.asarray(v) for v in fit.surface_field_strength(surface)]
+    theta = np.arange(fields[0].shape[0]) / fields[0].shape[0]
+    levels = np.linspace(fields[0].min(), fields[0].max(), 12)
+    for values, style in zip(fields, ("solid", "dashed"), strict=True):
+        axes[1, 2].contour(angle, theta, values, levels=levels, linestyles=style)
+    error = 100 * np.sqrt(np.mean((fields[1] - fields[0]) ** 2)) / B0
+    axes[1, 2].set(
+        xlabel="Boozer angle / field period",
+        ylabel=r"$\vartheta / 2\pi$",
+        title=f"$|B|$ at r = {float(fit.r[surface]):.3g} m, rms {error:.2g} %",
+    )
+    return figure, axes

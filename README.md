@@ -23,7 +23,7 @@ Near-axis flux surfaces colored by magnetic field strength $|B|$: toroidal conto
 | Diagnostics and jets | On-axis field, gradient, and Hessian (`total_field_jet`), singular radius $r_{\mathrm{sing}}$, Mercier terms, exact `optimize_B2c` |
 | Plasma-coil separation | Matched free-space plasma field, gradient, and Hessian subtracted to give vacuum coil targets |
 | Differentiation | Compiled `jax.jit` solves, `jax.vmap` batching, and SOLVAX implicit JVPs and VJPs with NaN guards |
-| Equilibrium and coils | Fixed-boundary VMEC `&INDATA` export (`to_vmec`), differentiable VMEX bridge (`to_vmex_problem`), and ESSOS adapter |
+| Equilibrium and coils | Fixed-boundary VMEC `&INDATA` export (`to_vmec`), near-axis fit of a VMEC equilibrium (`from_vmec`), differentiable VMEX bridge (`to_vmex_problem`), and ESSOS adapter |
 
 ## Installation
 
