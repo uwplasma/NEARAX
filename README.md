@@ -140,6 +140,42 @@ print(f"iota = {float(qi.iota):.4f}, max elongation = {float(qi.elongation.max()
 
 For comparison, [example 16](https://github.com/uwplasma/NEARAX/blob/main/examples/16_first_order_qi.py) shows the buffered (`omn_method="buffer"`, `nphi=151`) solution at `r = 0.02` m. The dotted lines mark the buffer edges and the dashed line follows one field line.
 
+### Splines and second-order quasi-isodynamic fields
+
+`Qic` takes each profile as Fourier modes or as degree-seven splines through a few values between the field maximum and minimum. With `qi_X2_knots` it also fits the second-order shaping, so that the field is approximately quasi-isodynamic at second order (residual `B2c_qi_deviation_max`), with or without pressure:
+
+```python
+qi2 = nax.Qic(
+    rc=[1.0, 0.0, -0.37537291, 0.0, 0.06404308, 0.0, -0.00572616],
+    zs=[0.0, 0.0, -0.25548563, 0.0, 0.05035951, 0.0, -0.00445664],
+    B0_spline=[1.16, 1.113137, 1.0, 0.886863, 0.84],
+    d_over_curvature_spline=[0.594653, 0.5609, 0.580037, 0.580613, 0.579437],
+    omn_method="non-zone-fourier",
+    inflection_modes=(6, 1),
+    qi_X2_knots=24,
+    p2=-2.5e5,
+    order="r3",
+    nphi=101,
+)
+print(f"iota = {float(qi2.iota):.4f}, r_singularity = {float(qi2.r_singularity):.4f} m")
+# iota = -0.5903, r_singularity = 0.0783 m
+```
+
+In the one-period vacuum example, this shaping lowers the estimated singular radius from 0.7989 to 0.0762 m ([guide](https://nearax.readthedocs.io/en/latest/user_guide/qi_smooth_methods.html#second-order-qi-condition-and-turning-point-regularity)).
+
+| Field | Call | First order | Second order | Examples |
+| --- | --- | --- | --- | --- |
+| QA, QH | `Qsc` | `etabar`, the axis sets QA or QH | `B2c`, `p2` | 01, 02, 03 |
+| QI, Fourier | `Qic` | `B0_vals`, `d_over_curvature` | `X2c_vals`, `X2s_vals`, `p2` | 17, 18 |
+| QI, splines | `Qic` | `B0_spline`, `d_over_curvature_spline` | `qi_X2_knots` or `X2c_spline`, `X2s_spline`, `p2` | 17, 18, 19 |
+
+The same names work in a TOML file. `order` is `"r1"`, `"r2"` or `"r3"`, and `omn_method` chooses the field-line label. The [guide](https://nearax.readthedocs.io/en/latest/user_guide/qi_smooth_methods.html) has a table of the methods and when to use each.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/uwplasma/NEARAX/main/docs/_static/figures/example_17.png" width="640"
+       alt="Omnigenity departure, window factor, sigma and its spectrum for five QI labels and a spline amplitude">
+</p>
+
 ### On-axis field jets and plasma-coil separation
 
 `total_field_jet` evaluates the on-axis magnetic field, gradient, and Hessian in regular coordinates. At finite pressure or current, `plasma_hessian_on_axis` subtracts the matched free-space plasma contribution to produce the vacuum external coil targets used by [ESSOS](https://github.com/uwplasma/ESSOS).
@@ -184,6 +220,7 @@ Full documentation, governing equations, tutorials, and API reference are hosted
 | [`09_total_field_jet.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/09_total_field_jet.py), [`10_plasma_external_field_jet.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/10_plasma_external_field_jet.py) | Total, plasma, and external coil field jets |
 | [`13_vmec_export.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/13_vmec_export.py), [`14_vmex_radial_profiles.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/14_vmex_radial_profiles.py) | VMEC export and differentiable VMEX profiles |
 | [`16_first_order_qi.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/16_first_order_qi.py), [`17_qi_smoothness_comparison.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/17_qi_smoothness_comparison.py) | First-order QI and smooth label comparison |
+| [`18_second_order_qi_splines.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/18_second_order_qi_splines.py), [`19_finite_beta_qi_r2_r3.py`](https://github.com/uwplasma/NEARAX/blob/main/examples/19_finite_beta_qi_r2_r3.py) | Second-order QI from splines, in vacuum and at finite pressure (with TOML files) |
 
 Validation benchmarks and resolved-volume Biot-Savart studies live in [plasma-coil-fields](https://github.com/rogeriojorge/plasma-coil-fields/tree/pyqsc-jax-validation/pyqsc_jax_validation).
 

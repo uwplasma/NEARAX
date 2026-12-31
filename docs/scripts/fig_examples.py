@@ -24,12 +24,7 @@ def _show(*args, **kwargs):
     out = Path("examples/output"); out.mkdir(parents=True, exist_ok=True)
     plt.gcf().savefig(out / (target.stem + ".png"), dpi=180, bbox_inches="tight")
 plt.show = _show
-extra_args = (
-    ["--plot", "--output", "examples/output/17_qi_smoothness_comparison.png"]
-    if target.name == "17_qi_smoothness_comparison.py"
-    else []
-)
-sys.argv = [str(target), *extra_args]
+sys.argv = [str(target)]
 runpy.run_path(str(target), run_name="__main__")
 """
 

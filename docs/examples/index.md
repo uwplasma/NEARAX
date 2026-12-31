@@ -21,7 +21,9 @@ Each page runs one script from `examples/`. The figures are produced by
 | {doc}`14_vmex_radial_profiles` | VMEX radial profiles |
 | {doc}`15_surface_coloring` | Surface colouring by \|B\| and by an error field |
 | {doc}`16_first_order_qi` | First-order quasi-isodynamic field |
-| {doc}`17_qi_smoothness_comparison` | Smoothness of six quasi-isodynamic parameterizations |
+| {doc}`17_qi_smoothness_comparison` | Smoothness and omnigenity of six quasi-isodynamic parameterizations |
+| {doc}`18_second_order_qi_splines` | Second-order quasi-isodynamic fields in vacuum from splines |
+| {doc}`19_finite_beta_qi_r2_r3` | Second-order quasi-isodynamic fields at finite pressure |
 
 ```{toctree}
 :hidden:
@@ -43,4 +45,6 @@ Each page runs one script from `examples/`. The figures are produced by
 15_surface_coloring
 16_first_order_qi
 17_qi_smoothness_comparison
+18_second_order_qi_splines
+19_finite_beta_qi_r2_r3
 ```

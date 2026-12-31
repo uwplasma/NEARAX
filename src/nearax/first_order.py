@@ -566,6 +566,7 @@ def Qic(
     X2s_vals: ArrayLike | None = None,
     X2c_spline: ArrayLike | None = None,
     X2s_spline: ArrayLike | None = None,
+    qi_X2_knots: int | None = None,
     order: int | str = "r1",
     sG: int = 1,
     spsi: int = 1,
@@ -606,8 +607,13 @@ def Qic(
 
     - ``X2c = sum X2c_vals[m] sin(m nfp varphi)`` (odd in ``varphi``; entry 0 has no effect);
     - ``X2s = sum X2s_vals[m] cos(m nfp varphi)`` (even in ``varphi``; a scalar is constant).
+    - ``X2c_spline`` and ``X2s_spline`` give the same profiles as splines of degree seven.
+    - ``qi_X2_knots = n`` replaces all four by the splines of :func:`project_qi_X2_splines` with
+      ``n`` and ``n + 1`` knots. They are fitted to the second-order QI condition, so the field is
+      approximately quasi-isodynamic at second order, with the residual
+      ``B2c_qi_deviation_max`` of :func:`qi_second_order_diagnostics`.
 
-    At ``order="r1"`` (default), ``p2``, ``X2c_vals``, and ``X2s_vals`` have no effect. At
+    At ``order="r1"`` (default), ``p2`` and the shaping inputs have no effect. At
     ``order >= 2``, ``beta_1_report`` records the ``(beta_1c, beta_1s)`` solve; ``order="r3"``
     adds the generalized varying-``B0`` flux-surface consistency correction. Setting
     ``diagnostics=True`` precomputes and attaches ``field_jet``, ``singularity``, and exact
@@ -636,6 +642,9 @@ def Qic(
         raise ValueError("Specify either X2c_vals or X2c_spline, not both.")
     if X2s_vals is not None and X2s_spline is not None:
         raise ValueError("Specify either X2s_vals or X2s_spline, not both.")
+    shaping = (X2c_vals, X2s_vals, X2c_spline, X2s_spline)
+    if qi_X2_knots is not None and any(value is not None for value in shaping):
+        raise ValueError("qi_X2_knots computes X2c and X2s: do not prescribe them as well.")
     if B0_spline is not None:
         b0_sp = jnp.asarray(B0_spline, dtype=float)
         if b0_sp.ndim != 1 or b0_sp.size < 2:
@@ -700,6 +709,12 @@ def Qic(
         sG=sG,
         spsi=spsi,
     )
+    if qi_X2_knots is not None and canonical_order > 1:
+        from nearax.second_order import project_qi_X2_splines
+
+        first, _ = _solve_qi(replace(inputs, order=1), root_options=root_options)
+        X2c, X2s = project_qi_X2_splines(first, n_knots_c=qi_X2_knots, n_knots_s=qi_X2_knots + 1)
+        inputs = replace(inputs, X2c_spline=X2c, X2s_spline=X2s)
     solution, passed = _solve_qi(inputs, root_options=root_options, diagnostics=bool(diagnostics))
     if not isinstance(solution.iota, jax.core.Tracer):
         for requirement, satisfied in zip(_QI_REQUIREMENTS, passed.tolist(), strict=True):

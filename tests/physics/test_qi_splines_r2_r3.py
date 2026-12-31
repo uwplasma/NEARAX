@@ -3,6 +3,7 @@
 import json
 import sys
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import jax
@@ -212,6 +213,8 @@ def test_spline_and_qic_input_validation() -> None:
         nax.Qic(**axis_kw, B0_vals=(1.0, 0.1), B0_spline=(1.1, 0.9))
     with pytest.raises(ValueError, match="Specify either X2c_vals or X2c_spline"):
         nax.Qic(**axis_kw, B0_vals=(1.0, 0.1), X2c_vals=(0.0,), X2c_spline=(0.1,))
+    with pytest.raises(ValueError, match="do not prescribe them"):
+        nax.Qic(**axis_kw, B0_vals=(1.0, 0.1), X2s_vals=0.1, qi_X2_knots=4)
     with pytest.raises(ValueError, match="Specify either X2s_vals or X2s_spline"):
         nax.Qic(**axis_kw, B0_vals=(1.0, 0.1), X2s_vals=(0.0,), X2s_spline=(0.1, 0.1))
 
@@ -324,7 +327,9 @@ def test_b0_spline_and_full_spline_qic_vacuum_and_finite_beta() -> None:
         sol_r1 = nax.Qic(**NFP1_BASE, p2=p2, order="r1")
         xc_sp, xs_sp = nax.project_qi_X2_splines(sol_r1, n_knots_c=24, n_knots_s=25)
         sol_r2 = nax.Qic(**NFP1_BASE, X2c_spline=xc_sp, X2s_spline=xs_sp, p2=p2, order="r2")
-        sol_r3 = nax.Qic(**NFP1_BASE, X2c_spline=xc_sp, X2s_spline=xs_sp, p2=p2, order="r3")
+        sol_r3 = nax.Qic(**NFP1_BASE, qi_X2_knots=24, p2=p2, order="r3")
+        np.testing.assert_array_equal(sol_r3.inputs.X2c_spline, xc_sp)
+        np.testing.assert_array_equal(sol_r3.inputs.X2s_spline, xs_sp)
         assert float(nax.second_order_residuals(sol_r2).maximum_absolute) < 1e-10
         assert float(sol_r3.third_order.flux_constraint_residual) < 1e-6
         qd = nax.qi_second_order_diagnostics(sol_r3)
@@ -479,8 +484,28 @@ X2s_spline = [0.2, -0.4, -0.3, -0.1, 0.1, 0.2]
             "B0_vals = [1.0, 0.1]\nX2c_spline = []\n",
             "X2c_spline must be",
         ),
+        (
+            'kind = "qic"\nrc = [1.0, 0.0, -0.2]\nzs = [0.0, 0.0, 0.2]\n'
+            "B0_vals = [1.0, 0.1]\nqi_X2_knots = 0\n",
+            "qi_X2_knots must be",
+        ),
     ):
         bad.write_text(text)
         monkeypatch.setattr(sys, "argv", ["nearax", str(bad)])
         with pytest.raises(SystemExit, match=pat):
             cli.run()
+
+
+@pytest.mark.parametrize("deck", ("18_second_order_qi_splines", "19_finite_beta_qi_r2_r3"))
+def test_example_decks_recompute_the_shaping(deck, monkeypatch, capsys) -> None:
+    """A deck with ``qi_X2_knots`` gives the Python result, also after a changed amplitude."""
+    path = Path(__file__).parents[2] / f"examples/{deck}.toml"
+    knots = [0.6, 0.56, 0.58, 0.58, 0.58]
+    options = ("equilibrium.nphi=81", "second_order.qi_X2_knots=8", "field_jet.enabled=false")
+    settings = [*options, f"qi.d_over_curvature_spline={knots}"]
+    monkeypatch.setattr(sys, "argv", ["nearax", str(path)] + [f"--set={s}" for s in settings])
+    cli.run()
+    summary = json.loads(capsys.readouterr().out)
+    case = NFP1_BASE | dict(d_over_curvature_spline=knots, p2=-2.5e5 if deck[:2] == "19" else 0.0)
+    expected = nax.Qic(**case, qi_X2_knots=8, order="r3")
+    assert summary["r_singularity"] == pytest.approx(float(expected.r_singularity), rel=1e-10)
