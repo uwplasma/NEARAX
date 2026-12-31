@@ -1,0 +1,33 @@
+# One-period quasi-isodynamic design at 1 % volume-average beta, for a minor radius of 0.0942 m.
+# Found with the search of examples/20_qi_seed_search.py and a longer list of targets.
+# Largest elongation 7.1 near the axis, 8.3 for the VMEX boundary. At r = 0.0942 m in VMEX,
+# Mercier stable only for s = 0.07 to 0.41, and the lower end depends on the resolution.
+# Run with: nearax examples/20_qi_seed_search.toml --pretty
+
+[equilibrium]
+kind = "qic"
+order = "r3"
+nphi = 151
+p2 = -897458.5
+
+[axis]
+rc = [1.0, -0.27033945, -0.17063604, 0.05052267, -0.00925567, 0.00309004, 0.00133044, -0.00089778, -0.00059538]
+zs = [0.0, 0.13632975, -0.28908469, 0.02558219, -0.00171278, 0.00116962, -0.00222655, -0.00070355, -0.00099441]
+nfp = 1
+
+[qi]
+B0_spline = [1.11348887, 1.07773887, 1.03733885, 0.92746671, 0.80142228]
+d_over_curvature_spline = [0.39543348, 0.41746329, 0.43344222, 0.48933402, 0.55305544, 0.7138263]
+omn_method = "simple-fourier"
+k_buffer = 2
+inflection_modes = [2, 1]
+
+[second_order]
+X2c_spline = [3.67104089, 1.98507522, 3.82241036, 1.81757718, 0.97026092, 0.76122289, 0.9754544]
+X2s_spline = [0.13424751, 0.03069554, 0.02725137, 0.5466659, 0.62883137, 0.94893516, 1.34826568, -0.90472684]
+
+[diagnostics]
+b20 = true
+singularity = true
+residuals = true
+qi_r2 = true

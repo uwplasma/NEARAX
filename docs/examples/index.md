@@ -24,6 +24,7 @@ Each page runs one script from `examples/`. The figures are produced by
 | {doc}`17_qi_smoothness_comparison` | Smoothness and omnigenity of six quasi-isodynamic parameterizations |
 | {doc}`18_second_order_qi_splines` | Second-order quasi-isodynamic fields in vacuum from splines |
 | {doc}`19_finite_beta_qi_r2_r3` | Second-order quasi-isodynamic fields at finite pressure |
+| {doc}`20_qi_seed_search` | Search for a practical quasi-isodynamic field at 1 % beta |
 
 ```{toctree}
 :hidden:
@@ -47,4 +48,5 @@ Each page runs one script from `examples/`. The figures are produced by
 17_qi_smoothness_comparison
 18_second_order_qi_splines
 19_finite_beta_qi_r2_r3
+20_qi_seed_search
 ```
