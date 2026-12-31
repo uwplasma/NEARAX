@@ -34,8 +34,8 @@ labels from `buffer` on this axis, as explained in {doc}`../user_guide/qi_smooth
 `3e-5`–`4e-5` to `5e-7`–`8e-7`. Over the same grids $\iota$ changes by less than `5e-5` and the
 smallest $L_{\nabla B}$ by about 2 %.
 
-The last two columns are the largest $w$ where $B_0$ is below its mean and outside the zones of
-`buffer`. Exact omnigenity is $w = 0$. The guide says when to use each method.
+The last two columns are the largest $\lvert w\rvert$ where $B_0$ is below its mean and outside the
+zones of `buffer`. The `buffer` value shown as 0.0000 is $2.46\times10^{-5}$. Exact omnigenity is $w = 0$. The guide says when to use each method.
 
 The label does change the solution. `buffer` keeps the field omnigenous outside its buffers and
 has the largest elongation and the smallest $L_{\nabla B}$ of the six.

@@ -1,7 +1,8 @@
 # Second-order quasi-isodynamic fields at finite pressure
 
-The cases of {doc}`18_second_order_qi_splines` with $p_2 < 0$, and four field periods instead of
-three. The computed shaping $X_2$ does not depend on $p_2$, so the deviation of the first case is
+Cases like those of {doc}`18_second_order_qi_splines` with $p_2 < 0$, and four field periods instead
+of three. Only the one-period pair isolates the effect of pressure. The two-period case also changes
+the amplitude and $X_2$ profiles. The computed shaping $X_2$ does not depend on $p_2$, so the deviation of the first case is
 the same as in vacuum, while $\beta_0$, $\beta_1$, $B_{20}$ and $r_\mathrm{sing}$ change. Run
 `python examples/19_finite_beta_qi_r2_r3.py`, or the first case from
 `nearax examples/19_finite_beta_qi_r2_r3.toml --pretty`.
@@ -20,7 +21,8 @@ Field strength at $r = 0.0125$ m, with one field line (dashed).
 | four periods, prescribed $X_2$ | $-2.0\times10^6$ | -2.18202 | 0.1664 | 24.6322 | 0.391 | 6.719 |
 
 The pressure on the axis is $-p_2 r^2$, only 39 Pa for the first case at this radius. Raise the
-radius, below $r_\mathrm{sing}$, or $|p_2|$ for more.
+radius, below $r_\mathrm{sing}$, or $|p_2|$ for more. $r_\mathrm{sing}$ is an estimate from the
+quadratic map, and accuracy up to it is not established.
 
 ```{literalinclude} ../../examples/19_finite_beta_qi_r2_r3.py
 :language: python

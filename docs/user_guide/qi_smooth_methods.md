@@ -75,9 +75,9 @@ With $x = n_\mathrm{fp}\,y / \pi \in [-1, 1]$ and $y = \varphi - \pi/n_\mathrm{f
 
 ### Which method to use
 
-| `omn_method` | continuous derivatives of $a$ | first jump and its size | $w$, lower half | $w$, $\lvert y\rvert<0.8\pi$ | when to use |
+| `omn_method` | continuous derivatives of $a$ | first jump and its size | $\max\lvert w\rvert$, lower half | $\max\lvert w\rvert$, $\lvert y\rvert<0.8\pi$ | when to use |
 | --- | --- | --- | --- | --- | --- |
-| `"buffer"` | 2 | $a^{(3)}$ at the zone edges, $12\pi/(n_\mathrm{fp}\delta^3)$ = 152 | 0.0000 | 0.0014 | omnigenity outside the zones matters most, `order="r1"` |
+| `"buffer"` | 2 | $a^{(3)}$ at the zone edges, $12\pi/(n_\mathrm{fp}\delta^3)$ = 152 | $2.46\times10^{-5}$ | 0.0014 | omnigenity outside the zones matters most, `order="r1"` |
 | `"non-zone"` | 1 | $a''$ at the maximum, $4k(2k+1)n_\mathrm{fp}/\pi$ = 26.7 | 0.1059 | 1.7902 | default, comparison with `pyQIC` |
 | `"non-zone-smoother"` | 3 | $a^{(4)}$ at the maximum, 143 | 0.2069 | 2.2511 | as `"non-zone"` with a continuous $a''$ |
 | `"non-zone-fourier"` | all | none | 0.2442 | 1.8005 | comparison with `pyQIC`, low `k_buffer` |
@@ -93,8 +93,10 @@ $d/\kappa$ or $B_0$ has six continuous derivatives and leaves $a$ and $w$ unchan
 - All six cases share one analytic axis, so the label adds no jump in curvature or torsion. The axis
   also limits the resolution: at `nphi = 301` the $\sigma$ tail ($3.2$ to $4.1\times 10^{-6}$) and the
   trace error of `grad_B_axis` ($4.8$ to $6.3\times 10^{-3}$) are similar for all of them.
-- In a VMEC file `"non-zone"` needs `ntor` of at least 60, and 30 is enough for `"buffer"`
-  ({doc}`../theory/vmec`). VMEX has been compared with near-axis fields on different axes for
+- In the one-period comparison at $r = 0.02$ m of {doc}`../theory/vmec`, use `ntor` of at least 60
+  for `"non-zone"`, while 30 is enough for `"buffer"`. Raise `ntor_max` to match, keep
+  $n_\phi \ge 2n_\mathrm{tor} + 1$ and check `maximum_R_reconstruction_error`. These are not
+  cutoffs for other cases. VMEX has been compared with near-axis fields on different axes for
   different labels, so those checks do not rank the methods.
 
 ## 3. First-order amplitude parameterizations (`d`)
@@ -202,9 +204,16 @@ For $X_{2c}^{\mathrm{QI}}$ to remain nonsingular across the curvature zeros at t
 turning points, the regularity condition $N(0) = N(\pi/n_\mathrm{fp}) = 0$ must hold
 {cite}`rodriguez2025near`. `Qic(..., order="r3", qi_X2_knots=24)` builds this shaping in one
 call, and `qi_X2_knots = 24` under `[second_order]` does the same in a TOML file. The knots are
-computed again whenever the axis, field or amplitude changes, and do not depend on `p2`. More
-knots follow the condition more closely but sharpen $X_2$, which lowers
-$r_\mathrm{sing}$ ({doc}`../examples/18_second_order_qi_splines`). The helpers behind it are:
+computed again whenever the axis, field or amplitude changes, and do not depend on `p2`. The field
+is then approximately quasi-isodynamic at second order, with the residual `B2c_qi_deviation_max`.
+
+The closer fit costs radius. In the one-period vacuum example of
+{doc}`../examples/18_second_order_qi_splines`, fitting 24 knots lowers the maximum $B_{2c}$
+deviation from 2.5687 to 0.1263 T/m² and reduces the estimated singular radius from 0.7989 to
+0.0762 m. `r_singularity` estimates the first singularity of the quadratic near-axis map. It is not
+a proven usable radius. More knots are not shown to improve every case.
+
+The helpers behind `qi_X2_knots` are:
 
 - `qi_turning_point_consistency(solution)` returns `(values, residual)` evaluating
   $N(0), N(\pi/n_\mathrm{fp})$ and their squared norm.

@@ -609,7 +609,9 @@ def Qic(
     - ``X2s = sum X2s_vals[m] cos(m nfp varphi)`` (even in ``varphi``; a scalar is constant).
     - ``X2c_spline`` and ``X2s_spline`` give the same profiles as splines of degree seven.
     - ``qi_X2_knots = n`` replaces all four by the splines of :func:`project_qi_X2_splines` with
-      ``n`` and ``n + 1`` knots, which keep the field omnigenous at second order.
+      ``n`` and ``n + 1`` knots. They are fitted to the second-order QI condition, so the field is
+      approximately quasi-isodynamic at second order, with the residual
+      ``B2c_qi_deviation_max`` of :func:`qi_second_order_diagnostics`.
 
     At ``order="r1"`` (default), ``p2`` and the shaping inputs have no effect. At
     ``order >= 2``, ``beta_1_report`` records the ``(beta_1c, beta_1s)`` solve; ``order="r3"``

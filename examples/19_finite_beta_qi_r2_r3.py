@@ -1,7 +1,8 @@
 """Second-order quasi-isodynamic fields at finite pressure from spline profiles.
 
-The finite-pressure version of example 18. The pressure is ``p2 (r^2 - a^2)`` with p2 in Pa/m^2,
-and only the first case is omnigenous at second order.
+Finite-pressure companion of example 18. The pressure is ``p2 (r^2 - a^2)`` with p2 in Pa/m^2.
+Only the first case fits X2 to the second-order QI condition, approximately, and only that case
+differs from example 18 by pressure alone.
 Command line: ``nearax examples/19_finite_beta_qi_r2_r3.toml --pretty``.
 """
 

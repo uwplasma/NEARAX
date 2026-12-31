@@ -142,7 +142,7 @@ For comparison, [example 16](https://github.com/uwplasma/NEARAX/blob/main/exampl
 
 ### Splines and second-order quasi-isodynamic fields
 
-`Qic` takes each profile as Fourier modes or as degree-seven splines through a few values between the field maximum and minimum. With `qi_X2_knots` it also computes the second-order shaping that keeps the field close to omnigenous at second order, with or without pressure:
+`Qic` takes each profile as Fourier modes or as degree-seven splines through a few values between the field maximum and minimum. With `qi_X2_knots` it also fits the second-order shaping, so that the field is approximately quasi-isodynamic at second order (residual `B2c_qi_deviation_max`), with or without pressure:
 
 ```python
 qi2 = nax.Qic(
@@ -161,13 +161,15 @@ print(f"iota = {float(qi2.iota):.4f}, r_singularity = {float(qi2.r_singularity):
 # iota = -0.5903, r_singularity = 0.0783 m
 ```
 
+In the one-period vacuum example, this shaping lowers the estimated singular radius from 0.7989 to 0.0762 m ([guide](https://nearax.readthedocs.io/en/latest/user_guide/qi_smooth_methods.html#second-order-qi-condition-and-turning-point-regularity)).
+
 | Field | Call | First order | Second order | Examples |
 | --- | --- | --- | --- | --- |
 | QA, QH | `Qsc` | `etabar`, the axis sets QA or QH | `B2c`, `p2` | 01, 02, 03 |
 | QI, Fourier | `Qic` | `B0_vals`, `d_over_curvature` | `X2c_vals`, `X2s_vals`, `p2` | 17, 18 |
 | QI, splines | `Qic` | `B0_spline`, `d_over_curvature_spline` | `qi_X2_knots` or `X2c_spline`, `X2s_spline`, `p2` | 17, 18, 19 |
 
-The same names work in a TOML file. `order` is `"r1"`, `"r2"` or `"r3"`, and `omn_method` sets how smooth the field is next to its maximum. The [guide](https://nearax.readthedocs.io/en/latest/user_guide/qi_smooth_methods.html) has a table of the methods and when to use each.
+The same names work in a TOML file. `order` is `"r1"`, `"r2"` or `"r3"`, and `omn_method` chooses the field-line label. The [guide](https://nearax.readthedocs.io/en/latest/user_guide/qi_smooth_methods.html) has a table of the methods and when to use each.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/uwplasma/NEARAX/main/docs/_static/figures/example_17.png" width="640"

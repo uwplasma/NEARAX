@@ -116,7 +116,7 @@ is too low for the non-zone label. For one field period at $r = 0.02$ m:
 | non-zone | 60 | $2\times10^{-6}$ | $3\times10^{-4}$ m |
 | non-zone | 90 | $9\times10^{-8}$ | $5\times10^{-5}$ m |
 
-Use `ntor` of at least 60 for the non-zone label, with `ntor_max` raised to match and
+In this case use `ntor` of at least 60 for the non-zone label, with `ntor_max` raised to match and
 $n_\phi\ge 2n_\mathrm{tor}+1$, and check `maximum_R_reconstruction_error`.
 
 For both quasisymmetric (`Qsc`) and quasi-isodynamic (`Qic`) finite-radius boundaries,

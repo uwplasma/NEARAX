@@ -1,8 +1,9 @@
 # Second-order quasi-isodynamic fields from splines
 
 Gives $B_0$ and $d/\kappa$ by five spline values each and lets `qi_X2_knots` compute the
-second-order shaping $X_2$ ({doc}`../user_guide/qi_smooth_methods`). The last two cases prescribe
-$X_2$ and are omnigenous at first order only. Run
+second-order shaping $X_2$ ({doc}`../user_guide/qi_smooth_methods`). The shaped field is
+approximately quasi-isodynamic at second order, with the deviation below as residual. The last two
+cases prescribe $X_2$ independently of the second-order condition. Run
 `python examples/18_second_order_qi_splines.py`, or the first shaped case with 24 knots from
 `nearax examples/18_second_order_qi_splines.toml --pretty`.
 
@@ -23,8 +24,9 @@ Field strength at $r = 0.0125$ m, with one field line (dashed).
 | three periods, prescribed $X_2$ | -1.59036 | 0.2303 | 10.7138 | 6.9e-12 |
 
 The deviation is the largest difference between $B_{2c}^\mathrm{QI}$ and its omnigenous value, in
-T/m². The computed shaping reduces it, and $r_\mathrm{sing}$, the largest usable radius, becomes
-about ten times smaller than with $X_2 = 0$.
+T/m². The computed shaping reduces it, and $r_\mathrm{sing}$ becomes about ten times smaller than
+with $X_2 = 0$. $r_\mathrm{sing}$ estimates the first singularity of the quadratic near-axis map.
+It is not a proven usable radius.
 
 ```{literalinclude} ../../examples/18_second_order_qi_splines.py
 :language: python

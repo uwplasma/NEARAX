@@ -1,8 +1,9 @@
 """Second-order quasi-isodynamic fields in vacuum from spline profiles.
 
-``qi_X2_knots`` lets ``Qic`` compute the second-order shaping X2 that keeps the field omnigenous
-at second order. The nfp = 2 and 3 cases prescribe X2 instead, so they are omnigenous at first
-order only. Command line: ``nearax examples/18_second_order_qi_splines.toml --pretty``.
+``qi_X2_knots`` lets ``Qic`` fit the second-order shaping X2 to the second-order QI condition. The
+field is then approximately quasi-isodynamic, with the printed B2c deviation as residual. The
+nfp = 2 and 3 cases prescribe X2 independently of that condition.
+Command line: ``nearax examples/18_second_order_qi_splines.toml --pretty``.
 """
 
 from pathlib import Path

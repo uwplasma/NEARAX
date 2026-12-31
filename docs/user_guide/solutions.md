@@ -60,7 +60,7 @@ whose `inputs` is a {class}`~nearax.QiInputs` and whose `qi` field holds a
 | `X2c_vals` | `(0.0,)` | sine harmonics of odd $X_{2c}(\varphi)$ [1/m]; entry 0 is unused (`order >= 2`) |
 | `X2s_vals` | `(0.0,)` | scalar or cosine harmonics of even $X_{2s}(\varphi)$ [1/m] (`order >= 2`) |
 | `B0_spline`, `X2c_spline`, `X2s_spline` | `None` | spline values that replace `B0_vals`, `X2c_vals`, `X2s_vals` |
-| `qi_X2_knots` | `None` | compute $X_2$ for second-order omnigenity on this many spline knots |
+| `qi_X2_knots` | `None` | fit $X_2$ to the second-order QI condition on this many spline knots |
 | `order` | `"r1"` | `1`/`"r1"`, `2`/`"r2"`, or `3`/`"r3"` |
 | `sG`, `spsi` | `1`, `1` | signs of $G_0$ and of the toroidal flux |
 | `nphi` | `151` | grid points per field period (odd) |
