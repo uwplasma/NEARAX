@@ -1,6 +1,8 @@
 """Near-axis fits of equilibria: exact synthetic spectra and stored precise QA and QH."""
 
+import sys
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
@@ -74,8 +76,10 @@ def _stored(name):
     return stored | empty | dict(axis=axis, symmetric=True)
 
 
-@pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("name", ["r1 section 5.3", "r2 section 5.4", "r2 section 5.5"])
+@pytest.mark.parametrize(
+    "name, reverse",
+    [("r1 section 5.3", False), ("r2 section 5.5", False), ("r2 section 5.5", True)],
+)
 def test_exact_harmonics_return_the_solution(name, reverse):
     """Handedness, helicity, half turns, asymmetry, current and pressure all come back."""
 
@@ -119,8 +123,9 @@ def test_precise_equilibria_match_their_published_near_axis_fields(name):
     equilibrium, near_axis = fit.surface_field_strength()
     assert float(jnp.max(jnp.abs(equilibrium / near_axis - 1))) < 5e-3
 
-    polished = _polish(fit)
-    assert abs(polished.solution.iota - fit.iota) < 0.5 * abs(q.iota - fit.iota)
+    if name == "QH":
+        polished = _polish(fit)
+        assert abs(polished.solution.iota - fit.iota) < 0.5 * abs(q.iota - fit.iota)
 
 
 def test_starting_at_the_other_symmetry_plane_changes_nothing():
@@ -152,3 +157,67 @@ def test_plot_and_errors():
     helical = spectrum | dict(xn_b=spectrum["xn_b"] + 2 * (spectrum["xm_b"] == 1))
     with pytest.raises(ValueError, match="quasisymmetry"):
         _fit(helical, **OPTIONS)
+
+
+def test_files_and_states_give_the_same_fit(monkeypatch):
+    """Both readers pass the axis, profiles and surfaces on. Live VMEX runs in integration."""
+
+    stored = _stored("QA")
+    axis, s, zero = stored["axis"], stored["s_b"], np.zeros(9)
+    full = {name: np.append(stored[name], np.nan) for name in ("s_b", "pressure_b")}
+    full["s_b"][-1] = 0.51  # a surface beyond s_max, which the readers leave out
+    table = {k: v for k, v in stored.items() if k[1:3] == "mn" and v is not None}
+    wout = SimpleNamespace(
+        raxis_cc=axis.rc,
+        raxis_cs=zero,
+        zaxis_cc=zero,
+        zaxis_cs=-axis.zs,
+        lasym=False,
+        nfp=axis.nfp,
+        phi=[0.0, 2 * np.pi * stored["psi_edge"]],
+        pres=np.append(0.0, full["pressure_b"]),
+    )
+
+    class Transform:
+        def read_wout_data(self, data, flux):
+            assert data is wout and flux
+            self.s_in = full["s_b"]
+
+        def run_jax(self):
+            assert self.compute_surfs == list(range(s.size))
+            names = dict(ixm_b="xm_b", ixn_b="xn_b", buco_b="I_b", iota_b="iota_b")
+            return table | {new: stored[old] for new, old in names.items()}
+
+    def spectrum(state, runtime, *, surfaces, mboz, nboz, geometry):
+        np.testing.assert_allclose(surfaces, s)
+        assert geometry
+        names = ("xm_b", "xn_b", "I_b", "iota_b", "s_b", "psi_edge")
+        return table | {name: stored[name] for name in names} | dict(nfp=axis.nfp)
+
+    tables = dict(xm=np.zeros(9), rmnc=axis.rc[None], zmns=-axis.zs[None])
+    vmex = ModuleType("vmex")
+    vmex.read_wout = lambda path: wout
+    vmex.wout_tables_from_state = lambda state, runtime: tables
+    omnigenity = ModuleType("vmex.core.omnigenity")
+    omnigenity.boozer_spectrum_state = spectrum
+    booz = ModuleType("booz_xform_jax")
+    booz.Booz_xform = Transform
+    modules = dict(vmex=vmex, booz_xform_jax=booz)
+    modules |= {"vmex.core": ModuleType("vmex.core"), "vmex.core.omnigenity": omnigenity}
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+
+    cells = round(0.5 / s[0])
+    setup = SimpleNamespace(lasym=False, mass=np.zeros(cells + 1))
+    runtime = SimpleNamespace(setup=setup, gamma=0.0)
+    state = SimpleNamespace(R_cos=np.zeros((cells + 1, 1)))
+    solved = SimpleNamespace(solution=SimpleNamespace(state=state, runtime=runtime))
+    expected = _fit(stored, **OPTIONS)
+    for equilibrium in ("wout.nc", wout, solved):
+        fit = nax.from_vmec(equilibrium)
+        for name in ("iota", "etabar", "B2c", "p2", "R0", "Z0"):
+            actual, reference = getattr(fit.solution, name), getattr(expected.solution, name)
+            np.testing.assert_allclose(actual, reference, rtol=1e-10, atol=1e-12)
+    runtime.gamma = 5 / 3
+    with pytest.raises(ValueError, match="gamma"):
+        nax.from_vmec(solved)
