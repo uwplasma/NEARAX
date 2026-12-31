@@ -26,11 +26,11 @@ which also contain the effective ripple. Run it with
 `nearax examples/20_qi_seed_search.toml --pretty`.
 
 Stability near the axis does not mean stability at finite radius, so check each design with VMEX.
-With `mpol = 8`, `ntor = 32` and 101 surfaces at the full radius, the resolution of the input that the
-script writes:
+With `NTOR = 32` and 101 surfaces at the full radius:
 
 | | search result | finished design |
 | --- | --- | --- |
+| `MPOL` of the run | 8, as the script writes it | 9 |
 | Mercier stable for normalized flux $s$ | 0.07 to 0.99 | 0.07 to 0.41 |
 | effective ripple at $s = 0.25$, $0.9$ | 0.40 %, 0.87 % | 0.13 %, 0.51 % |
 | rotational transform, smallest and largest | 0.630, 0.657 | 0.641, 0.643 |
@@ -45,8 +45,12 @@ a field with one period and can miss up to a third of the ripple in similar desi
 the VMEX boundary is that of an ellipse with the same area and perimeter as the cut at constant toroidal
 angle. For bent cuts it is much larger than the ratio of the widths.
 
-The lower end of the stable range depends on the resolution. With 51 surfaces it is 0.12 for both,
-and the finished design is then stable only up to 0.34.
+The upper end of the stable range of the finished design depends on `MPOL`. It is 0.57 with `MPOL = 8`,
+0.41 with 9 and 0.44 with 11. The range of the search result is the same with 8, 9 and 11.
+`to_vmec` takes the highest poloidal index, so its `mpol=7` gives `MPOL = 8`.
+
+The lower end of the stable range depends on the number of surfaces. With 51 surfaces it is 0.12 for both,
+and the finished design is then stable only up to 0.38 with `MPOL = 9`.
 
 ```{literalinclude} ../../examples/20_qi_seed_search.py
 :language: python
