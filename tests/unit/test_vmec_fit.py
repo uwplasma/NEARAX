@@ -1,6 +1,8 @@
 """Near-axis fits of equilibria: exact synthetic spectra and stored precise QA and QH."""
 
 import sys
+import warnings
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -11,13 +13,13 @@ import pytest
 
 import nearax as nax
 from nearax.plotting import plot_vmec_fit
-from nearax.vmec_fit import _fit, _polish
+from nearax.vmec_fit import _fit, _polish, _warn_if_poor
 
 DATA = Path(__file__).resolve().parents[1] / "data" / "vmec_fit.npz"
 OPTIONS = dict(skip=5, degree=3, nphi=61, order=2)
 
 
-def _synthetic(solution, surfaces=12):
+def _synthetic(solution, surfaces=12, origin=np.pi):
     """Boozer harmonics that VMEC would give for the fields and first-order shape of a solution."""
 
     q, nfp, nphi = solution, solution.inputs.axis.nfp, solution.inputs.nphi
@@ -33,7 +35,7 @@ def _synthetic(solution, surfaces=12):
         phase = np.exp(1j * np.outer(np.asarray(q.varphi), (m * turns - n) * nfp))
         values = np.broadcast_to(np.asarray(values), nphi) + 0j
         # theta = 0 is outboard in VMEC, half a turn from vartheta = 0 for etabar > 0.
-        return (-1) ** m * np.linalg.solve(phase, values)
+        return np.exp(1j * m * origin) * np.linalg.solve(phase, values)
 
     table = {name: np.zeros((surfaces, xm.size), complex) for name in "brzpg"}
     table["b"][:, xm == 0] = modes(q.B0, 0) + r**2 * modes(q.B20, 0)
@@ -86,7 +88,7 @@ def test_exact_harmonics_return_the_solution(name, reverse):
     exact = nax.Qsc.from_paper(name, nphi=61, order=2)
     if float(exact.etabar) < 0:
         exact = nax.solve(**{**vars(exact.inputs), "etabar": -exact.etabar})
-    spectrum = _synthetic(exact)
+    spectrum = _synthetic(exact, origin=0.7 if reverse else np.pi)
     if reverse:  # B -> -B changes the sign of the flux and of the current
         spectrum |= dict(psi_edge=-spectrum["psi_edge"], I_b=-spectrum["I_b"])
     fit = _fit(spectrum, **OPTIONS)
@@ -141,6 +143,23 @@ def test_starting_at_the_other_symmetry_plane_changes_nothing():
     for field in ("etabar", "iota", "B2c", "B20_mean"):
         a, b = (getattr(fit.solution, field) for fit in fits)
         np.testing.assert_allclose(a, b, rtol=1e-6)
+
+
+def test_poor_fit_gives_a_warning():
+    """One warning with the numbers for a poor fit, none for a good fit."""
+
+    fit = _fit(_stored("QA"), **OPTIONS)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _warn_if_poor(fit, polished=False)
+        _warn_if_poor(replace(fit, solution=replace(fit.solution, iota=0.0), iota=1e-24), False)
+    with pytest.warns(UserWarning, match="Poor near-axis fit: iota .* polish=True"):
+        _warn_if_poor(replace(fit, iota=1.1 * fit.iota), polished=False)
+    with pytest.warns(UserWarning, match="nan"):
+        _warn_if_poor(replace(fit, B1s=fit.B1s * np.nan), polished=False)
+    varying = replace(fit, B1c=fit.B1c * (1 + 0.1 * jnp.cos(2 * fit.solution.varphi)))
+    with pytest.warns(UserWarning, match="B1c and B1s from quasisymmetry are 7.0% and 0.0%"):
+        _warn_if_poor(varying, polished=True)
 
 
 def test_plot_and_errors():

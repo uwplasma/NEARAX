@@ -5,6 +5,7 @@ VMEX reads the file and booz_xform_jax does the transform. Both are imported laz
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
@@ -73,7 +74,9 @@ class VmecFit:
         coefficients = _complex(self.spectrum, "bmnc_b", "bmns_b")[surface]
         turns = xm * q.helicity * q.inputs.axis.nfp - xn
         profiles = coefficients * jnp.exp(1j * q.varphi[:, None] * turns)
-        equilibrium = jnp.real(jnp.exp(-1j * (vartheta + self.spectrum["shift"]) * xm) @ profiles.T)
+        equilibrium = jnp.real(
+            jnp.exp(-1j * (vartheta + self.spectrum["origin"]) * xm) @ profiles.T
+        )
         near_axis = q.B0 * (1 + r * q.etabar * jnp.cos(vartheta)) + jnp.zeros_like(q.varphi)
         if q.second_order is not None:
             second = q.B20 + q.B2c * jnp.cos(2 * vartheta) + q.B2s * jnp.sin(2 * vartheta)
@@ -190,11 +193,13 @@ def _fit(
     B0 = _average(even[0], geometry)
     scale = jnp.sqrt(2 * jnp.abs(spectrum["psi_edge"]) / B0)  # r = scale sqrt(s)
     B1, B2 = harmonic("b", 1)[0] / scale, harmonic("b", 2)[0] / scale**2
-    # Outboard theta = 0 of VMEC gives etabar < 0. The shift vartheta + pi changes its sign.
-    sign = jnp.where(_average(jnp.real(B1), geometry) < 0, -1, 1)
-    B1 = sign * B1
+    # The origin of theta is free. Outboard theta = 0 gives etabar < 0, and asymmetric files can
+    # have any origin. Turning vartheta by this angle gives etabar > 0 and a mean B1s of zero.
+    origin = jnp.angle(_average(B1, geometry))
+    turn = jnp.exp(-1j * origin)
+    B1, B2 = turn * B1, turn**2 * B2
 
-    shift = [harmonic(name, 1)[0] * sign / scale for name in "rpz"]
+    shift = [harmonic(name, 1)[0] * turn / scale for name in "rpz"]
     shift = jnp.stack((shift[0], shift[1] * geometry.samples.R, shift[2]), axis=-1)
     X1 = jnp.sum(shift * geometry.normal_cylindrical, axis=-1)
     Y1 = jnp.sum(shift * geometry.binormal_cylindrical, axis=-1)
@@ -228,7 +233,7 @@ def _fit(
         iota=-profile(spectrum["iota_b"])[0],
         d2_volume_d_psi2=4 * jnp.pi**2 * volume[1] / jnp.abs(spectrum["psi_edge"]),
         r=scale * jnp.sqrt(s),
-        spectrum=spectrum | dict(shift=jnp.where(sign < 0, jnp.pi, 0.0)),
+        spectrum=spectrum | dict(origin=origin),
     )
 
 
@@ -277,6 +282,27 @@ def _polish(fit: VmecFit) -> VmecFit:
     return replace(fit, solution=solution(implicit_least_squares(residual, x0, config=config)))
 
 
+def _warn_if_poor(fit: VmecFit, polished: bool) -> None:
+    # Of 15 published equilibria, the good fits are below 2 % in all three errors and the poor
+    # ones above 5 % in at least one.
+    limit = 0.05
+    # The floor is for axisymmetric vacuum fields, where iota is zero.
+    error = jnp.abs(fit.solution.iota - fit.iota) / jnp.maximum(jnp.abs(fit.iota), 0.01)
+    B1c, B1s = (fit.deviation(name) / fit.mean("B1c") for name in ("B1c", "B1s"))
+    good = jnp.maximum(error, jnp.maximum(B1c, B1s)) <= limit  # False for NaN
+    if _concrete_bool(good) is not False:
+        return
+    advice = "polish=True matches iota. " if error > limit and not polished else ""
+    warnings.warn(
+        f"Poor near-axis fit: iota is {float(fit.solution.iota):.4g} near the axis and "
+        f"{float(fit.iota):.4g} in VMEC, and the rms deviations of B1c and B1s from "
+        f"quasisymmetry are {float(B1c):.1%} and {float(B1s):.1%} of the mean B1c "
+        f"(limit {limit:.0%} each). {advice}A finer radial mesh in VMEC lowers its error near the "
+        "axis. A field that is not quasisymmetric there has no accurate fit.",
+        stacklevel=3,
+    )
+
+
 def from_vmec(
     equilibrium: Any,
     *,
@@ -300,11 +326,14 @@ def from_vmec(
     least accurate. This gives the axis, ``B0``, ``etabar``, ``sigma0``, ``I2``, ``p2``, ``B2c``
     and ``B2s``. With ``polish``, the axis, ``etabar`` and ``B2c`` then move to reduce the errors
     in ``iota``, ``B20``, ``B2c`` and ``etabar``. Use it if ``fit.iota`` and ``fit.solution.iota``
-    differ. The solution has ``sG = spsi = 1``: reversing the field changes no near-axis geometry.
+    differ. A fit with an error above 5 % in ``iota``, ``B1c`` or ``B1s`` gives a warning. The
+    solution has ``sG = spsi = 1``: reversing the field changes no near-axis geometry.
     """
 
     in_memory = getattr(equilibrium, "solution", equilibrium)
     load = _spectrum_from_state if hasattr(in_memory, "state") else _spectrum_from_wout
     spectrum = load(in_memory, s_max, mboz, nboz)
     fit = _fit(spectrum, skip=skip, degree=degree, nphi=nphi, order=order)
-    return _polish(fit) if polish else fit
+    fit = _polish(fit) if polish else fit
+    _warn_if_poor(fit, polish)
+    return fit

@@ -467,7 +467,8 @@ def plot_vmec_fit(fit: VmecFit, *, surface: int = -1):
     """
 
     plt = _matplotlib()
-    figure, axes = plt.subplots(2, 3, figsize=(12.0, 6.4), layout="constrained")
+    figure, axes = plt.subplots(2, 3, figsize=(12.0, 6.8), layout="constrained")
+    figure.suptitle("solid: VMEC equilibrium, dashed: near-axis solution, gray: mean of $B_{20}$")
     q, B0 = fit.solution, float(fit.solution.B0)
     angle = np.asarray(q.varphi) * q.inputs.axis.nfp / (2 * np.pi)
 

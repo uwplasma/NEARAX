@@ -19,7 +19,7 @@ differentiates the fit with respect to the parameters of the equilibrium.
 :width: 100%
 :alt: Profiles of the precise QH equilibrium and of its near-axis solution in six panels.
 
-Precise QH equilibrium (solid) and its near-axis solution (dashed).
+Precise QH equilibrium and its near-axis solution.
 ```
 
 ## Method
@@ -47,14 +47,27 @@ helicity. A field whose largest $m = 1$ harmonic has another helicity raises `Va
 | --- | --- | --- | --- | --- | --- | --- |
 | precise QA | 0.1 % | -0.4234 | -0.4226 | -0.4233 | -0.2115 | -0.2117 |
 | precise QH | 0.7 % | 1.2385 | 1.2438 | 1.2386 | 0.0381 | 0.0362 |
+| QH, 3 periods | 0.3 % | -1.2526 | -1.2531 | | 0.237 | 0.238 |
 | QA, 2 periods | 0.3 % | -0.2226 | -0.2245 | -0.2231 | -0.608 | -0.600 |
 | QA, 3 periods | 3 % | -0.283 | -0.336 | -0.285 | -2.42 | -2.74 |
 | QA, 4 periods | 8 % | -0.400 | -0.586 | -0.403 | -3.82 | -3.92 |
 
-The fit is good when the equilibrium is quasisymmetric at its axis. The equilibria with three and
-four periods are not, and their $\iota$ is wrong by 19 % and 46 %. `polish=True` moves the axis,
-$\bar\eta$ and $B_{2c}$ by least squares and recovers $\iota$. The axis moves by 1.5 % and 2.5 %
-of the largest fitted $r$, and the variation of $B_{20}$ grows.
+The fit is good when the equilibrium is quasisymmetric at its axis. Of the seven designs of
+[QA_nfpX](https://github.com/rogeriojorge/QA_nfpX), one for each number of periods from 1 to 7, it
+describes only the one with 2 periods well. With 3 and 4 periods $\iota$ is wrong by 19 % and
+46 %, and with 5, 6 and 7 by factors of 2.5 to 4, where $B_{1c}$ varies by 20 % to 37 %. With
+1 period $\iota$ is right but $B_{1c}$ varies by 12 % and $B_{20}$ is three times too large.
+
+`from_vmec` warns when the error in $\iota$ or the rms of $B_{1c}$ or $B_{1s}$ is above 5 %.
+`polish=True` moves the axis, $\bar\eta$ and $B_{2c}$ by least squares and recovers $\iota$. With
+3 and 4 periods the axis moves by 1.5 % and 2.5 % of the largest fitted $r$, and the variation of
+$B_{20}$ grows.
+
+The three-period QH comes from
+[Near-Axis-Designs](https://github.com/rogeriojorge/Near-Axis-Designs), which also stores the
+near-axis fields that its equilibria were built from. Five of them, QA and QH with 2 to 5 periods
+and aspect ratios of 6 to 7, return $\bar\eta$ within 0.5 % to 2.5 % and $\iota$ within 0.1 % to
+1.1 %. In round trips such differences fall as $r^2$ with the size of the plasma.
 
 Radial resolution limits the good cases. VMEC is least accurate near the axis, and its error in
 $|B|$ is divided by $r^2$ in $B_{20}$ and $B_{2c}$. With 50, 101 and 201 surfaces the precise QA
