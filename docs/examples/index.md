@@ -25,6 +25,7 @@ Each page runs one script from `examples/`. The figures are produced by
 | {doc}`18_second_order_qi_splines` | Second-order quasi-isodynamic fields in vacuum from splines |
 | {doc}`19_finite_beta_qi_r2_r3` | Second-order quasi-isodynamic fields at finite pressure |
 | {doc}`20_qi_seed_search` | Search for a practical quasi-isodynamic field at 1 % beta |
+| {doc}`21_vmec_to_near_axis` | Near-axis fields of published QA and QH equilibria from their VMEC output |
 
 ```{toctree}
 :hidden:
@@ -49,4 +50,5 @@ Each page runs one script from `examples/`. The figures are produced by
 18_second_order_qi_splines
 19_finite_beta_qi_r2_r3
 20_qi_seed_search
+21_vmec_to_near_axis
 ```

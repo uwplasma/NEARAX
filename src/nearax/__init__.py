@@ -71,6 +71,7 @@ from nearax.vmec import (
     vmec_boundary,
     vmex_radial_quantities,
 )
+from nearax.vmec_fit import VmecFit, from_vmec
 
 __all__ = [
     "Axis",
@@ -97,6 +98,7 @@ __all__ = [
     "ThirdOrderData",
     "VmecBoundary",
     "VmecExport",
+    "VmecFit",
     "VmecInputParameters",
     "VmexEquilibrium",
     "VmexProblem",
@@ -104,6 +106,7 @@ __all__ = [
     "b20_diagnostics",
     "evaluate_qi_X2",
     "even_periodic_spline",
+    "from_vmec",
     "mercier_diagnostics",
     "near_axis",
     "odd_periodic_spline",
