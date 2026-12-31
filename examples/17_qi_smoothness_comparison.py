@@ -37,7 +37,7 @@ METHODS = {
 FIGURE = Path("examples/output/17_qi_smoothness_comparison.png")
 
 figure, axes = plt.subplots(2, 2, figsize=(11.0, 7.6))
-print("Method                  iota  max_elong  min_L_gradB  trace_err  sigma_tail  w_half  w_inner")
+print("Method                 iota  max_elong  min_L_gradB  trace_err  sigma_tail  w_half  w_inner")
 for name, method in METHODS.items():
     sol = nax.Qic(**CASE | method)
     grad_B = np.asarray(sol.grad_B_axis)
@@ -50,7 +50,7 @@ for name, method in METHODS.items():
     window, y = np.abs(sol.qi.window), np.asarray(sol.varphi) - np.pi
     w_half, w_inner = (window[np.abs(y) < part * np.pi].max() for part in (0.5, 0.8))
     print(
-        f"{name:<17} {float(sol.iota):10.6f} {float(sol.elongation.max()):10.4f} "
+        f"{name:<17} {float(sol.iota):9.6f} {float(sol.elongation.max()):10.4f} "
         f"{float(sol.L_grad_B.min()):12.5f} {trace_error:10.2e} {tail:11.2e} "
         f"{w_half:7.4f} {w_inner:8.4f}"
     )
