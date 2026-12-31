@@ -25,10 +25,11 @@ jax.config.update("jax_enable_x64", True)
 RADIUS = 0.094  # minor radius a [m]
 RADIUS_RATIO = 12.0  # axis length / (2 pi a), gives a VMEC aspect ratio near 10
 BETA = 0.01  # volume average
-MINIMUM_IOTA = 0.63  # between the rationals 3/5 and 2/3
+MINIMUM_IOTA = 0.645  # between the rationals 5/8 and 2/3
 MAXIMUM_ELONGATION = 7.0
+MAXIMUM_MIRROR_RATIO = 0.2
 MERCIER_MARGIN = 0.1  # smallest r^2 DMerc
-EVALUATIONS = 60
+EVALUATIONS = 200  # with 60 the end point still depends on the start
 FIXED = dict(
     nfp=1,
     p2=-BETA / (mu_0 * RADIUS**2),
@@ -49,6 +50,9 @@ START = dict(
 )
 STEP = dict(
     rc=0.3, zs=0.3, B0_spline=0.05, d_over_curvature_spline=0.1, X2c_spline=1.0, X2s_spline=1.0
+)
+RESOLUTION = dict(  # MPOL = 8, NTOR = 32 and 101 surfaces, the lower ones shift the Mercier limits
+    ns_array=(15, 31, 101), ftol_array=(1e-10, 1e-12, 1e-12), niter_array=(4000, 8000, 30000)
 )
 VMEC_INPUT = Path("examples/output/input.qi_seed_search")
 FIGURE = Path("examples/output/20_qi_seed_search.png")
@@ -121,7 +125,7 @@ def residuals(x):
             relu(MINIMUM_IOTA - jnp.abs(m["iota"])) / 0.03,
             relu(m["well"] + 0.002) / 0.004,
             relu(MERCIER_MARGIN - m["mercier"]) / 0.02,
-            relu(m["mirror"] - 0.28) / 0.01,
+            relu(m["mirror"] - MAXIMUM_MIRROR_RATIO) / 0.01,
             relu(0.13 - m["mirror"]) / 0.01,
             relu(m["shaping"] - 0.32) / 0.03,
         ]
@@ -150,7 +154,7 @@ fit = least_squares(
     jax.jit(jax.jacfwd(residuals)),
     x_scale=np.asarray(scale),
     max_nfev=EVALUATIONS,
-    ftol=1e-4,
+    ftol=1e-8,
 )
 print(f"{fit.nfev} evaluations, final cost {fit.cost:.3f}")
 
@@ -165,7 +169,9 @@ print(f"mirror ratio                  {float(found['mirror']):.3f}")
 print(f"largest elongation            {float(found['elongation'].max()):.2f}")
 print(f"r_sing / a                    {1 / float(found['a_over_r_sing'].max()):.2f}")
 print(f"QI deviation, lower half well {float(jnp.abs(found['deviation']).max()):.4f} T")
-export = nax.to_vmec(solution, VMEC_INPUT, r=RADIUS, ntheta=40, mpol=8, ntor=24, ntor_max=24)
+export = nax.to_vmec(
+    solution, VMEC_INPUT, r=RADIUS, ntheta=40, mpol=7, ntor=32, ntor_max=32, parameters=RESOLUTION
+)
 print("VMEC input:", export.path)
 
 figure = plt.figure(figsize=(10.5, 4.2))
