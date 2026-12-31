@@ -3,7 +3,7 @@
 Finds the near-axis field of three published quasisymmetric equilibria from their `wout` files:
 the precise QA and QH of [Landreman and Paul (2022)](https://doi.org/10.1103/PhysRevLett.128.035001)
 and a [three-period QA](https://github.com/rogeriojorge/QA_nfpX). It needs
-`python -m pip install vmex booz_xform_jax` and `NEARAX_RUN_VMEX=1`, and downloads the files.
+`python -m pip install vmex` and `NEARAX_RUN_VMEX=1`, and downloads the files.
 
 ```python
 fit = nax.from_vmec("wout_precise_QA.nc")
@@ -45,8 +45,8 @@ helicity. A field whose largest $m = 1$ harmonic has another helicity raises `Va
 
 | Equilibrium | rms $B_{1c}/\langle B_{1c}\rangle$ | $\iota$ VMEC | $\iota$ near axis | with `polish=True` | $B_{20}$ VMEC | $B_{20}$ near axis |
 | --- | --- | --- | --- | --- | --- | --- |
-| precise QA | 0.09 % | -0.4233 | -0.4226 | -0.4232 | -0.202 | -0.207 |
-| precise QH | 0.7 % | 1.2385 | 1.2438 | 1.2387 | 0.0381 | 0.0362 |
+| precise QA | 0.1 % | -0.4234 | -0.4226 | -0.4233 | -0.2115 | -0.2117 |
+| precise QH | 0.7 % | 1.2385 | 1.2438 | 1.2386 | 0.0381 | 0.0362 |
 | QA, 2 periods | 0.3 % | -0.2226 | -0.2245 | -0.2231 | -0.608 | -0.600 |
 | QA, 3 periods | 3 % | -0.283 | -0.336 | -0.285 | -2.42 | -2.74 |
 | QA, 4 periods | 8 % | -0.400 | -0.586 | -0.403 | -3.82 | -3.92 |
